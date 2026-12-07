@@ -49,6 +49,8 @@ interface Env {
   /** Spec 018 T17: days a repository with no GitHub cursor is read back; integer 1..35, default 1. */
   readonly GITHUB_INITIAL_LOOKBACK_DAYS?: string;
   readonly MANUAL_TRIGGER_TOKEN?: string;
+  /** Spec 031 Behavior 3: opens only `POST /digest/run` as a rate-limited real run; unset, nothing accepts it. */
+  readonly VERIFY_TRIGGER_TOKEN?: string;
   readonly OSS_KB_BUCKET: R2Bucket;
   readonly PIPELINE_STATE: DurableObjectNamespace;
   readonly DIGEST_RUN: DurableObjectNamespace;
@@ -437,6 +439,12 @@ function authorized(request: Request, env: Env): boolean {
   const manualToken = env.MANUAL_TRIGGER_TOKEN?.trim() ?? "";
   return manualToken.length > 0 && request.headers.get("authorization") === `Bearer ${manualToken}`;
 }
+
+/** Spec 031 Behavior 3 (PP1): the restricted token; a blank secret matches nothing, and a copy of the manual token is not one. */
+function verifyAuthorized(request: Request, env: Env): boolean {
+  const verifyToken = env.VERIFY_TRIGGER_TOKEN?.trim() ?? "";
+  return verifyToken.length > 0 && verifyToken !== (env.MANUAL_TRIGGER_TOKEN?.trim() ?? "") && request.headers.get("authorization") === `Bearer ${verifyToken}`;
+}
 // Keeps one run under the Durable Object memory limit; a larger backlog catches up over later runs.
 const MAX_ISSUES_PER_SOURCE = 200;
 /** The publication state keeps 35 days, so reading further back on a first run gains nothing. */
@@ -555,8 +563,10 @@ export default {
       return embedding.fetch(`https://search-embedding.internal/run${query === "" ? "" : `?${query}`}`, { method: "POST" });
     }
     if (request.method === "POST" && url.pathname === "/digest/run") {
-      if (!authorized(request, env)) return new Response("Unauthorized", { status: 401 });
       const dryRun = url.searchParams.get("dryRun") === "1";
+      // Spec 031 Behavior 3: the verify token starts a real run only (a dry run returns raw model output), under the runner's limits.
+      if (!dryRun && verifyAuthorized(request, env)) return digest.fetch("https://digest.internal/run?verify=1", { method: "POST" });
+      if (!authorized(request, env)) return new Response("Unauthorized", { status: 401 });
       return digest.fetch(`https://digest.internal/run${dryRun ? "?dryRun=1" : ""}`, { method: "POST" });
     }
     if (request.method === "POST" && url.pathname === "/review-queue/run") {
@@ -935,7 +945,7 @@ export class DigestRun implements DurableObject {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/status") return json(await this.runner.health());
     if (request.method === "POST" && url.pathname === "/run") {
-      const result = await this.runner.request(url.searchParams.get("dryRun") === "1");
+      const result = await this.runner.request(url.searchParams.get("dryRun") === "1", url.searchParams.get("verify") === "1");
       return json(result.body, { status: result.status });
     }
     return new Response("Not found", { status: 404 });

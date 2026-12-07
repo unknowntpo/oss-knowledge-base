@@ -36,6 +36,17 @@ unknown inputs.
   environment-isolated processing architecture.
 - Delete the legacy `viewer/` Pages deploy workflow when this workflow lands.
 
+## Amendment (Spec 031, 2026-12-07, proposed; needs owner)
+
+A green `main` run may promote itself to production through
+`.github/workflows/promote-production.yml`, when the repository variable
+`PROD_AUTO_DEPLOY` is `true`. The explicit promotion point is kept in two forms:
+the owner's approval on the `production` environment for changes at the owner
+boundary, and a record tag (`vX.Y.Z`) pushed after the Prod checks pass. The
+deploy uses the CI run's retained artifact, as above. "Deploy production on
+every push to main" stays rejected in its original form: without approval,
+checks, rollback or a record. A tag pushed by hand still deploys as before.
+
 ## Alternatives considered
 
 ### Deploy every branch to the shared development project

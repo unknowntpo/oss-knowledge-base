@@ -1,0 +1,23 @@
+{
+  "comment": "Spec 031 Behavior 6. Daily UTC windows. scripts/test/prod-promotion.test.ts (PP8) fails when a Prod cron, or a digest cron, is too close to a window edge.",
+  "production": {
+    "deploy": [
+      {
+        "name": "daily publication and digest",
+        "from": "22:15",
+        "to": "00:20",
+        "reason": "Prod crons 37 22 (publication) and 17 23 (digest). No deploy from 20 minutes before a cron to 20 minutes after it; the digest also needs 60 minutes on each side, because a promotion may start one on-demand run and the digest gateway allows 60 requests an hour."
+      }
+    ]
+  },
+  "development": {
+    "digestOnDemand": [
+      {
+        "name": "daily publication and digest",
+        "from": "21:45",
+        "to": "23:50",
+        "reason": "Dev crons 7 22 (publication) and 47 22 (digest). No on-demand digest run within 60 minutes of the scheduled one (gateway: 60 requests an hour, about 38 a run); inside the window the verification waits for the scheduled run instead."
+      }
+    ]
+  }
+}
