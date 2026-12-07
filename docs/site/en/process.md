@@ -23,7 +23,7 @@ Acceptance IDs are the join key from spec to test to pull request to runtime che
 
 - A test proves an assertion only after it was observed failing without the change.
 - An AI "done" or "LGTM" is not evidence. A merge needs the implementer's line-by-line self-review, green gates, and the **independent verifier**: a different agent given only the spec and the commit, which reruns every acceptance item and records pass, fail or unverifiable with evidence. Any new commit invalidates its verdict.
-- The human writes the vision and decides core matters only: contracts, cost, credentials, production releases, public surfaces (such as this site) and changes to the workflow itself.
+- The human writes the vision and decides core matters only: contracts, cost, credentials, changes to production behavior, public surfaces (such as this site) and changes to the workflow itself.
 - Each lesson moves to the strongest layer that can hold it: types, then CI gates, then tests, then written rules. Known workarounds are tracked in [docs/gardening.md](docs/gardening.md) so agents do not copy them.
 
 ## CI/CD and releases {#cicd}

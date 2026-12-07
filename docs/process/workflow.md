@@ -71,13 +71,18 @@ four questions, in this order:
 | CB3 | Public surfaces: a new public URL or site, making data public, a new external integration |
 | CB4 | Irreversible operations, deletion included |
 | CB5 | Data formats or contracts read by others |
-| CB6 | Production deploys and release tags |
+| CB6 | A change to Prod behavior: turning on a feature flag on Prod, changing Prod configuration, a migration, a new public surface, a cost increase, or deleting data |
 | CB7 | ADRs (a choice that crosses features) |
 | CB8 | The vision, this workflow, merge authority, and the constitution, even when the PR changes only Markdown (the constitution also needs its own ADR) |
 
 
 "New intent or product behavior" is no longer on the boundary by itself
 (owner decision 2026-12-07). Spec acceptance decides per spec where it sits.
+
+Deploying code to Prod is not CB6 by itself (owner decision 2026-12-07).
+Code that is merged and verified on Dev deploys to Prod automatically when
+the deploy does none of the six things CB6 lists; see
+[Merging, enabling, operating](#merging-enabling-operating).
 
 ### Rules for specs
 
@@ -167,8 +172,8 @@ an existing spec (a UI fix, a diagram or copy on an existing page; #120, #121).
 All must hold: reverting the merge commit fully restores the previous state
 (an auto-deploy on merge redeploys it); no data format, contract, migration or
 persisted state change; no credential, permission or cost change; no new public
-URL, newly public data or external integration; no Prod release tag or manual
-Prod deploy; one small intent. Such a PR needs no Spec acceptance record; its
+URL, newly public data or external integration; no change to Prod behavior
+as CB6 lists it; one small intent. Such a PR needs no Spec acceptance record; its
 verifier checks the conditions. If any condition fails, or when unsure, the
 change goes through Spec acceptance.
 
@@ -448,8 +453,26 @@ the command or map entry and lists it in its report.
   off in every environment, so the merge PR changes nothing at runtime; a
   second small PR per environment turns it on with its own operator sequence
   (#70 merged off, #71 enabled on Dev only). Otherwise a rollback needs a
-  revert of the whole feature.
-- **Write the operator sequence before merging.** Every PR that changes
+  revert of the whole feature. The PR that enables on Dev is inside the
+  boundary. The PR that enables on Prod is CB6.
+- **Promote to Prod automatically.** The problem this rule answers: finished
+  work had no automatic way to reach Prod (owner, 2026-12-07).
+  - Who decides: no one per deploy. A machine promotes a commit of `main`
+    when all hold: its CI is green; it is deployed on Dev and the deployed
+    Dev checks passed on that commit; the deploy does none of the six things
+    CB6 lists.
+  - A deploy that would do one of them stops and escalates as CB6. An
+    agent does not split or reorder a change to get it past the check.
+  - Evidence: one line to the owner after each promotion, with the commit,
+    the Prod `/health` values observed, and the checks that passed.
+  - Mechanism: the rewrite of Spec 031 (PR #142) defines how the promotion
+    is triggered, how "verified on Dev" and "no CB6 change" are checked, and
+    the rollback. Until that mechanism is live, a Prod release tag stays
+    with the owner, as before.
+- **Write the operator sequence before merging.** A PR that changes Prod
+  behavior (CB6) always carries one, and the owner approves it with the
+  change; an automatic promotion needs none, because it changes no Prod
+  behavior. Every PR that changes
   runtime behavior on deploy includes a post-merge sequence: ordered steps,
   the exact `/health` values expected after each step, stop and rollback
   conditions, and timing windows to avoid (#68: a dry run before the daily
@@ -464,8 +487,8 @@ first (owner decision 2026-12-07). The 2026-12-05 data optimization scan
 carried no translation since 2026-11-20 while every `/health` signal was
 `ok`.
 
-- **Who and when:** a scan agent, once a week, and after every Prod release
-  tag. The coordinating agent schedules it; the owner does not start it. The
+- **Who and when:** a scan agent, once a week, and after every Prod
+  deploy. The coordinating agent schedules it; the owner does not start it. The
   first report is due within 8 days after this rule merges. The cadence is a
   starting value; the periodic revision adjusts it.
 - **What it checks, part 1: boundary conformance.** Do the code and the
