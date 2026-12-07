@@ -1334,8 +1334,8 @@ the two `viewer/` items below.
   replacement") all three models translated "(multiple threads,
   discussing)" as 多個執行緒, the CPU thread, where the source means mail
   threads (討論串). The glossary has no entry for it. D34 and D102 were not
-  rerun on `@cf/google/gemma-4-26b-a4b-it` output, and the 60-item batch was
-  not measured (the trial's largest call had 18 items).
+  rerun on `@cf/google/gemma-4-26b-a4b-it` output. The unmeasured 60-item
+  batch is G108.
 - **Fix:** add the term to the glossary with a `glossaryViolations` row
   (a glossary revision invalidates cached translations), then rerun
   `digest -- eval` on a labeled Dev week.
@@ -1355,3 +1355,40 @@ the two `viewer/` items below.
   provider path, and update the price row and the tests.
 - **Layer:** test.
 - **Source:** Spec 014 amendment, 2026-12-07.
+
+### G108. Digest translation: a 60-item batch may reach `max_tokens` 4,000; not measured
+- **Where:** `TRANSLATE_BATCH` in `apps/data-publisher-worker/src/digest/run.ts`
+  (60) and `MAX_TOKENS.translation` in
+  `packages/reference-pipeline/src/digest/estimate.ts` (4,000).
+- **Why:** on `@cf/google/gemma-4-26b-a4b-it` the verifier of #203 measured
+  53–59 output tokens per item. The Dev digest of 2026-12-06 has 61
+  translatable items, so its first batch is 60 items and about 2,800–3,500
+  output tokens: 70–88 % of the bound. No 60-item call was measured (the
+  largest trial call had 18 items). If an answer is cut at 4,000 tokens, the
+  retry at `temperature` 0 is cut the same way, all 60 items stay in English
+  and `digest.translation` fires; up to about 490 neurons a run are spent
+  on the cut answers.
+- **Fix:** read `usage.completion_tokens` of the first Dev run after the
+  deploy (D119). If it is above about 3,200, lower `TRANSLATE_BATCH`. Add
+  that remedy to the operator sequence in Spec 014, which names only a
+  revert.
+- **Layer:** measurement, then a test row for the batch size.
+- **Source:** verifier comment on #203, 2026-12-07.
+
+### G109. Digest ledger: reasoning tokens are not counted
+- **Where:** `settledNeurons` in
+  `packages/reference-pipeline/src/digest/estimate.ts` and its caller
+  `ModelCalls` in `apps/data-publisher-worker/src/digest/model.ts`.
+- **Why:** the ledger prices the text a call returns, not the response's
+  `usage.completion_tokens`. The verifier of #203 ran the translator without
+  `chat_template_kwargs.enable_thinking: false`: the answer was empty after
+  4,000 reasoning tokens and cost 116.5 neurons, while the ledger would add
+  about 15. So the 5,000-neuron daily cap (Spec 014 Behavior 15, FC3 of the
+  2026-12-07 amendment) holds only while that request flag works; up to
+  about 470 neurons a run would go unseen. The gap is older than #203:
+  qwen3's stripped `<think>` text was not priced either.
+- **Fix:** settle a call from `usage.completion_tokens` when the response
+  carries it, and keep the text estimate as the fallback.
+- **Layer:** test (a row with a response whose `usage` exceeds its text).
+- **Source:** verifier comment on #203, 2026-12-07.
+
