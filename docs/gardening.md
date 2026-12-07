@@ -1392,3 +1392,23 @@ the two `viewer/` items below.
 - **Layer:** test (a row with a response whose `usage` exceeds its text).
 - **Source:** verifier comment on #203, 2026-12-07.
 
+
+### G110. Digest signal: no test pins the `since` of a share finding in a run with an error code
+- **Where:** the `since` walk of `digest.translation` in
+  `apps/data-publisher-worker/src/signals/rules.ts` and the OB33 rows of
+  `apps/data-publisher-worker/test/signals.test.ts` and
+  `docs/specs/028-observability-signals/spec.md`.
+- **Why:** the walk follows the share when the current run is over 20 %, and
+  the error code otherwise. The production code is right. A mutant that
+  follows the error code whenever the current run has one survives the
+  tests: the OB33 test "since of a share finding … whatever their error
+  code" uses a current run with code 0. The two walks differ when the
+  current run is over 20 % and has an error code, as the Dev run of
+  2026-12-06 does (61 of 61, code 5028).
+- **Fix:** add an OB33 row: current run 30 of 60 not translated with error
+  code 5028; previous runs, newest first, 30 of 60 with no code, 30 of 60
+  with 5028, 0 of 60 with no code → firing, `since` is the completion of the
+  second previous run (2 days back). The mutant gives the current run.
+- **Layer:** test.
+- **Source:** verifier comment on #204, 2026-12-07
+  (https://github.com/unknowntpo/oss-knowledge-base/pull/204#issuecomment-7474791929).
