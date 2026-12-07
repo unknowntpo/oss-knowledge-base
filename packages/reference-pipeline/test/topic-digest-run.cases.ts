@@ -146,7 +146,12 @@ export const testPlanRows = [
   // D100: the translator prompt carries the profile glossary, and its revision is in the translator revision.
   { id: "D100", rule: "translate", input: "constructed: Kafka profile with glossary kafka-glossary@2", expected: "revisions.translator.prompt digest-prompts@5|kafka-glossary@2; every translation prompt lists offloading → 卸載 and 磁碟 not 磁盤" },
   { id: "D115", rule: "translator", input: "constructed: a cold run with a text model", expected: "every translation call uses @cf/google/gemma-4-26b-a4b-it; revisions.translator.model is the same; it has a price row" },
+  { id: "D115", rule: "translator", input: "constructed: the translator's row in the price table", expected: "9091 neurons per M input tokens and 27273 per M output tokens ($0.10 and $0.30 at $0.011 per 1,000 neurons)" },
   { id: "D116", rule: "text response", input: "Workers AI returns {choices: [{message: {content: \"[]\"}}], usage} (chat-completions shape)", expected: "text []; usage kept" },
   { id: "D117", rule: "thinking", input: "constructed: a translator call and a summarizer call through WorkersAiModel", expected: "translator inputs carry chat_template_kwargs {enable_thinking: false}; summarizer inputs carry none" },
   { id: "D118", rule: "run record", input: "constructed: the translation batch returns non-JSON twice, then a clean run", expected: "failed run: notTranslated equals translatable (> 0); clean run: notTranslated 0 of the same translatable" },
+  { id: "D118", rule: "run record", input: "constructed: a run whose source release cannot be read", expected: "ok false; notTranslated 0, translatable 0" },
+  { id: "D118", rule: "run record", input: "constructed: a second run over the same release and revisions (reused pair)", expected: "reused pair; notTranslated 0 of the first run's translatable (> 0)" },
+  { id: "D118", rule: "run record", input: "constructed: every translation fails, then a run whose translator answers (reused en)", expected: "first run: every item not translated; second run: reused en, notTranslated 0 of the same translatable (> 0)" },
+  { id: "D118", rule: "run record", input: "constructed: a proposal call cut off mid-string and the highlights call failing twice", expected: "1 proposal row without a line and 3 rule-based highlights; translatable equals the items sent to the translator, which hold neither" },
 ] as const;
