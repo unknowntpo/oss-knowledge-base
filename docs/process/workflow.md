@@ -92,7 +92,8 @@ four questions, in this order:
 An agent may propose to move the boundary: a new product direction, a new
 `VF`, or a wider limit. A proposal is valid only when it converges to
 something that can be implemented. It is a PR against
-`docs/product/vision.md` whose body uses the four parts above and, inside
+`docs/product/vision.md` (direction or a `VF`) or against this file (a `CB`)
+whose body uses the four parts above and, inside
 them, has all five of these:
 
 | Part | Content |
@@ -113,7 +114,8 @@ them, has all five of these:
 - **Convergence:** after the owner approves an expansion, no agent proposes a
   further expansion of the same `VF` until the BE2 slice passed its
   acceptance or met its BE4 stop condition.
-- **Evidence:** the proposal PR has the `needs-owner` label; the approved
+- **Evidence:** the proposal PR has the `needs-owner` label and one comment
+  that starts with `Owner question (CB8):`; the approved
   proposal's BE4 stop condition is copied into the spec of its first slice as
   an acceptance item.
 
@@ -179,7 +181,7 @@ also blocks it).
 
 | Stage | Owner | Artifact | Exit check |
 | --- | --- | --- | --- |
-| 0. Boundary | Owner; agents clarify it by discussion | `docs/product/vision.md`: direction, standing Forces, success metrics; `CB1`–`CB8` in this file | Every standing Force has an ID, a source, and a check |
+| 0. Boundary | Owner; agents clarify it by discussion | `docs/product/vision.md`: direction, standing Forces, success metrics; `CB1`–`CB8` in this file | Every standing Force has an ID, a source, and a check or a gardening entry for the missing check |
 | 1. Intent | Agent, inside the boundary | Spec: problem, user, observable outcome, non-goals | Outcome is observable; the spec names the vision part it serves |
 | 2. Assertions | Agent; a second agent accepts ([Spec acceptance](#spec-acceptance-agents-accept-exceptions-escalate)) | Numbered acceptance items in the spec | Every item names precondition, action, observable result, evidence; acceptance record posted |
 | 3. Decision | Agent lists alternatives; owner decides an ADR (CB7) | ADR when the choice crosses features | Alternatives judged against the spec's Forces, consequences, revisit trigger |
@@ -231,7 +233,7 @@ decision 2026-12-07).
 
 | ID | Escalate when |
 | --- | --- |
-| SA1 | The spec is outside the boundary: it has no `Vision:` line, its Intent does not follow from the part it names, or it breaks a `VF` |
+| SA1 | The spec is outside the boundary: it has no `Vision:` line, its Intent does not follow from the part it names, or it breaks a `VF`. The author then either changes the spec to sit inside, or turns it into a boundary expansion proposal; the owner is asked only by the proposal |
 | SA2 | Two Forces conflict and no written rule or standing Force says which one wins |
 | SA3 | A Force is still marked `needs owner`, or the design rests on a new taste judgment with no written source |
 | SA4 | The design touches a core boundary (CB1–CB8) |
@@ -478,6 +480,10 @@ carried no translation since 2026-11-20 while every `/health` signal was
   - A broken `VF`, or behavior outside the direction, is always D3. The
     escalation recommends either a change that brings the system back
     inside, or a [boundary expansion](#boundary-expansion) proposal.
+  - One broken `VF` is one question per scan, however many places break it.
+    The scan does not ask again about a place that an accepted spec, an open
+    spec PR, or a pilot already tracks; it lists that place with its
+    tracking.
   - An agent never edits a `VF`, its check, or a threshold to make a finding
     hold.
 - **What it checks, part 2: defects and improvements.** Runtime signals (`/health` on Dev and Prod, `signals`,

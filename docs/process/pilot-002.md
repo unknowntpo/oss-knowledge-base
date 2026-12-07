@@ -18,7 +18,7 @@ trusted. Pilot 002 tests whether the owner can stop reviewing each spec.
 | H3 | Agent-accepted and agent-merged work does not get taken back | Metric M2 | |
 | H4 | The discovery loop finds real defects before the owner does | Scan findings later confirmed by a fix PR whose verifier passed, against defects the owner reported first in the same period | |
 | H5 | Each lesson lands in a trust layer stronger than a rule file | `Lesson:` lines of the pilot's fix PRs, counted per layer | |
-| H6 | The boundary conformance review reports a broken standing Force without being told | Positive control: on 2026-12-05 the account stored 18.3 GB against 10 GB included and the Prod cost guard was `tripped`, so the first scan must report VF1 as `broken` and class it D3 | |
+| H6 | The boundary conformance review reports a standing Force at its limit without being told | Positive control: on 2026-12-07 the Prod publisher's `/health` showed `costGuard.status` `tripped`, with `r2StorageBytes` at 184.66% of the included 10 GB and an overage of $0.127 a month. The first scan must report VF1 with these values and ask the owner one D3 question: does VF1 mean the included amounts or the $5 budget | |
 | H7 | An expansion of the boundary converges to an implementable standard | VF4 is the test case: every slice P1–P9 has acceptance conditions, and the pilot ends with VF4 having a check (gardening G107) instead of more proposals | |
 
 Pilot 001 concluded that three layers stay, and one of them was the human
@@ -38,9 +38,14 @@ H1 fails, the owner's review of each spec comes back.
 Owner direction: read paths precompute at publication whatever can be
 computed ahead of a request (standing Force VF4 in
 [`docs/product/vision.md`](../product/vision.md)). VF4 moves the boundary:
-it replaces "No new object, no write" (Spec 030) and Spec 019's rejection of
-a precomputed object per person. The owner set it directly, so it needed no
-expansion proposal, but the pilot holds it to the same standard (H7).
+once the owner confirms its wording, it replaces "No new object, no write"
+(Spec 030) and Spec 019's rejection of a precomputed object per person. The
+owner set it directly, so it needed no expansion proposal, but the pilot
+holds it to the same standard (H7).
+
+Every read path that does not precompute breaks VF4. The pilot tracks all of
+them as P1–P9, so the weekly scan lists them with this file as their
+tracking and asks the owner nothing about them (workflow, Discovery loop).
 
 Source: the data optimization scan of 2026-12-05 (base `main` `d78fa34`),
 all of section 1 (read paths). Items 1, 3, and 4 of its top five are the
@@ -104,10 +109,10 @@ These follow from the rules and are part of what the pilot observes.
   already stores 18.3 GB against 10 GB included (cost guard `r2StorageBytes`
   at 183%, Prod state `tripped`). Each spec states its added bytes per day and
   per month.
-- **A reversed owner decision (SA5).** P3 reverses "No new object, no write"
-  in Spec 030. P4 reverses Spec 019's rejection of a precomputed object per
-  person, which Spec 037 already argues with measurements. The later step of
-  P5 changes a Spec 008 rule.
+- **A reversed owner decision (SA5).** The later step of P5 changes a Spec
+  008 rule, which VF4 does not cover. P3 (Spec 030) and P4 (Spec 019) reverse
+  decisions that VF4 replaces, so they escalate under SA5 only while VF4's
+  wording is unconfirmed.
 - **Expected without escalation.** P2, the first step of P5, and P9 add no
   object, change no contract, and reverse no decision. They are the slices
   where agent acceptance (H1) is expected to pass alone.
@@ -119,8 +124,8 @@ These follow from the rules and are part of what the pilot observes.
 ## Metrics
 
 Both are recorded per week, from the day this file merges until the last
-slice is live on Dev. A boundary expansion proposal carries the
-`needs-owner` label, so M1 counts it as a question.
+slice is live on Dev. A boundary expansion proposal carries one
+`Owner question (CB8):` comment, so M1 counts it as one question.
 
 | ID | Metric | Definition | Source | Result |
 | --- | --- | --- | --- | --- |

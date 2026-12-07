@@ -50,7 +50,7 @@ see whether the system still keeps the Force.
 
 | ID | Standing Force | Source | Check |
 | --- | --- | --- | --- |
-| VF1 | Cloud spend stays inside the plan's included amounts; overage is judged against a budget of $5 a month | Owner decision 2026-10-21 (Spec 026) | `costGuard` in the Prod publisher's `/health`: its state and each meter against the budget |
+| VF1 | Cloud spend stays inside the plan's included amounts; overage is judged against a budget of $5 a month | Owner decision 2026-10-21 (Spec 026) | `costGuard` in the Prod publisher's `/health`. Broken when `status` is `tripped`. Owner to confirm what `tripped` should mean: on 2026-12-07 it was `tripped` because `r2StorageBytes` was at 184.66% of the included 10 GB, while the overage was $0.127 a month, inside the $5 budget |
 | VF2 | Nothing becomes public without the owner's approval of that specific publication | #66; workflow CB3 | None yet (gardening G107) |
 | VF3 | Privacy: what personal data may be stored, derived, and shown | Owner to fill. Open work: Spec 036 (PR #196), Spec 019 decision 8 (PR #180) | None yet (gardening G107) |
 | VF4 | Read paths precompute at publication whatever can be computed ahead of a request | Recorded in the 2026-12-05 data optimization scan; owner to confirm the wording | None yet; needs the read-side measurement of pilot 002 (gardening G107) |

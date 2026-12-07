@@ -64,4 +64,6 @@ Tag items proven only after deployment `[deploy]`, by a measurement command
 
 ## Non-goals
 
-Include each deferred Force, with its ID.
+Include each deferred Force, with its ID. Name the new problems this design
+leaves (its Resulting Context; see "Talking about the boundary" in
+docs/process/workflow.md), or write "none found" and what was checked.
