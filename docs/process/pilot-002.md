@@ -18,11 +18,13 @@ trusted. Pilot 002 tests whether the owner can stop reviewing each spec.
 | H3 | Agent-accepted and agent-merged work does not get taken back | Metric M2 | |
 | H4 | The discovery loop finds real defects before the owner does | Scan findings later confirmed by a fix PR whose verifier passed, against defects the owner reported first in the same period | |
 | H5 | Each lesson lands in a trust layer stronger than a rule file | `Lesson:` lines of the pilot's fix PRs, counted per layer | |
+| H6 | The boundary conformance review reports a broken standing Force without being told | Positive control: on 2026-12-05 the account stored 18.3 GB against 10 GB included and the Prod cost guard was `tripped`, so the first scan must report VF1 as `broken` and class it D3 | |
+| H7 | An expansion of the boundary converges to an implementable standard | VF4 is the test case: every slice P1–P9 has acceptance conditions, and the pilot ends with VF4 having a check (gardening G107) instead of more proposals | |
 
 Pilot 001 concluded that three layers stay, and one of them was the human
 intent review: it caught an abstract spec, an over-designed API, and a
 table/test drift risk (findings 1, 2, 4). The 2026-12-07 revision removes
-that review for specs inside the vision. H1 tests exactly this conflict. If
+that review for specs inside the boundary. H1 tests exactly this conflict. If
 H1 fails, the owner's review of each spec comes back.
 
 ## Prerequisites
@@ -35,7 +37,10 @@ H1 fails, the owner's review of each spec comes back.
 
 Owner direction: read paths precompute at publication whatever can be
 computed ahead of a request (standing Force VF4 in
-[`docs/product/vision.md`](../product/vision.md)).
+[`docs/product/vision.md`](../product/vision.md)). VF4 moves the boundary:
+it replaces "No new object, no write" (Spec 030) and Spec 019's rejection of
+a precomputed object per person. The owner set it directly, so it needed no
+expansion proposal, but the pilot holds it to the same standard (H7).
 
 Source: the data optimization scan of 2026-12-05 (base `main` `d78fa34`),
 all of section 1 (read paths). Items 1, 3, and 4 of its top five are the
@@ -114,7 +119,8 @@ These follow from the rules and are part of what the pilot observes.
 ## Metrics
 
 Both are recorded per week, from the day this file merges until the last
-slice is live on Dev.
+slice is live on Dev. A boundary expansion proposal carries the
+`needs-owner` label, so M1 counts it as a question.
 
 | ID | Metric | Definition | Source | Result |
 | --- | --- | --- | --- | --- |

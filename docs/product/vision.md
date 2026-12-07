@@ -39,17 +39,21 @@ Product interfaces follow the self-explanatory and localization rules in
 
 ## Standing Forces
 
-Long-lived limits that every spec inherits (see
-[Vision](../process/workflow.md#vision-above-every-spec)). Only the owner
-adds or changes a row. The [constitution](../constitution.md) holds the
-engineering principles; this table holds the owner's product limits.
+Long-lived limits that every spec inherits. Together with the direction
+above and the core boundaries, they form
+[the boundary](../process/workflow.md#the-boundary). Only the owner adds or
+changes a row; an agent proposes one through a
+[boundary expansion](../process/workflow.md#boundary-expansion). The
+[constitution](../constitution.md) holds the engineering principles; this
+table holds the owner's product limits. Check: what the weekly scan runs to
+see whether the system still keeps the Force.
 
-| ID | Standing Force | Source |
-| --- | --- | --- |
-| VF1 | Cloud spend stays inside the plan's included amounts; overage is judged against a budget of $5 a month | Owner decision 2026-10-21 (Spec 026) |
-| VF2 | Nothing becomes public without the owner's approval of that specific publication | #66; workflow CB3 |
-| VF3 | Privacy: what personal data may be stored, derived, and shown | Owner to fill. Open work: Spec 036 (PR #196), Spec 019 decision 8 (PR #180) |
-| VF4 | Read paths precompute at publication whatever can be computed ahead of a request | Recorded in the 2026-12-05 data optimization scan; owner to confirm the wording |
+| ID | Standing Force | Source | Check |
+| --- | --- | --- | --- |
+| VF1 | Cloud spend stays inside the plan's included amounts; overage is judged against a budget of $5 a month | Owner decision 2026-10-21 (Spec 026) | `costGuard` in the Prod publisher's `/health`: its state and each meter against the budget |
+| VF2 | Nothing becomes public without the owner's approval of that specific publication | #66; workflow CB3 | None yet (gardening G107) |
+| VF3 | Privacy: what personal data may be stored, derived, and shown | Owner to fill. Open work: Spec 036 (PR #196), Spec 019 decision 8 (PR #180) | None yet (gardening G107) |
+| VF4 | Read paths precompute at publication whatever can be computed ahead of a request | Recorded in the 2026-12-05 data optimization scan; owner to confirm the wording | None yet; needs the read-side measurement of pilot 002 (gardening G107) |
 
 ## Success metrics
 

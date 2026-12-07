@@ -1340,6 +1340,26 @@ the two `viewer/` items below.
   that blocks a self-merge of `docs/process/workflow.md`,
   `docs/product/vision.md` and `docs/constitution.md`; (4) a scheduled check
   that fails when the newest file in `docs/process/scans/` is older than 8
-  days; (5) a command that prints the two pilot 002 metrics.
+  days; (5) a command that prints the two pilot 002 metrics; (6) a check
+  that every `VF` row in `docs/product/vision.md` has an ID, a source and a
+  check; (7) a PR check that an expansion proposal (a PR that changes the
+  direction or a `VF`) has parts BE1–BE5, and that at most 2 are open.
 - **Layer:** static check.
 - **Source:** workflow revision, 2026-12-07 (`docs/process/pilot-002.md`).
+
+### G107. Three standing Forces have no executable check
+- **Where:** `docs/product/vision.md` (Standing Forces: VF2, VF3, VF4).
+- **Why:** the weekly scan must report each `VF` as `holds` or `broken`
+  (workflow, Discovery loop). VF2 (nothing public without approval) has no
+  list of approved public routes and data to compare the deployed site with.
+  VF3 (privacy) is not written yet. VF4 (read paths precompute) cannot be
+  measured: Pages Functions record no R2 reads or parsed bytes per request.
+  Until then the scan reports these three as `no check`.
+- **Fix:** VF2: a committed list of approved public routes and a
+  `verify:*` command that fails on an unlisted route answering 200 on Prod.
+  VF3: after the owner writes it, a check per rule (Spec 036). VF4: the
+  read-side measurement of pilot 002, then a budget of reads and parsed
+  bytes per endpoint.
+- **Layer:** test and measurement.
+- **Source:** workflow revision, 2026-12-07 (owner: the scan reviews whether
+  the codebase keeps the boundary).
