@@ -255,6 +255,7 @@ gateway requests like a real run. Check:
 | --- | --- |
 | `ok`, `limited` | `true`, `false` |
 | `modelErrors` | `[]` |
+| `notTranslated`, `translatable` | 0 (at most 20 % of `translatable`), above 0. If every item is not translated and `modelErrors` names one code (5028 means Cloudflare stopped serving the model), replace `MODELS.translator` (Spec 014 D115); on Dev `/health.signals` shows it as `digest.translation` firing |
 | `modelCalls` | at most 50 (about 38) |
 | `estimatedNeurons` | about 2,200; over 2,500 means a second run that UTC day may end `limited` |
 | `calibration.clefCanaryMisses`, `clefCalls` | 0, above 0 |

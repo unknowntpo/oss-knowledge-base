@@ -104,9 +104,6 @@ export const TRANSLATE_PROMPT = [
   'Return JSON [{"id","text"}] only.',
 ].join("\n");
 
-/** Slice 2c: ends every translation prompt; qwen3's switch that skips its thinking block. */
-export const NO_THINK = "/no_think";
-
 /**
  * D100: the translation prompt with the profile's glossary. The glossary's revision is part of the
  * translator revision, so a glossary change invalidates cached translations.

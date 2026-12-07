@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  CLASSIFY_PROMPT, HIGHLIGHTS_PROMPT, KAFKA_DIGEST_PROFILE, rulesClassify, SUMMARIZE_PROMPT, TRANSLATE_PROMPT,
+  CLASSIFY_PROMPT, HIGHLIGHTS_PROMPT, KAFKA_DIGEST_PROFILE, MODELS, PRICES, rulesClassify, SUMMARIZE_PROMPT, TRANSLATE_PROMPT,
   type DigestFixture, type DigestV1, type PricedModel,
 } from "@oss-knowledge-base/reference-pipeline";
 import { detailPoolKey, FEED_DETAIL_POOL, MANIFEST_KEY, sha256Digest } from "@oss-knowledge-base/serving-contract";
@@ -20,6 +20,8 @@ import { ModelCallError, ModelCalls, RETRY_DELAY_MS, type DigestModel } from "..
 import { DIGEST_ROOT, reserveCalls, runDigest, TRANSLATE_BATCH, type DigestRunInput, type DigestRunResult } from "../src/digest/run";
 import { DEFER_MS, DigestRunner, publisherBusy, type DigestStorage } from "../src/digest/runner";
 import type { DigestBucket } from "../src/digest/store";
+import { SignalRecorder, type AnalyticsSql } from "../src/signals/recorder";
+import type { RuleEntry, TrendResult } from "../src/signals/rules";
 import worker, { cronTarget, digestModel, mergeHealth } from "../src/index";
 import { responseText, toModelCallError, WorkersAiModel, type AiBinding } from "../src/digest/workers-ai";
 import { modelErrorKind, MAX_CALLS_PER_RUN } from "../src/digest/model";
@@ -769,7 +771,7 @@ const cases: Record<string, () => Promise<string>> = {
   },
   "dry run|constructed: the model reports twice the estimated input tokens": async () => {
     const calls = new ModelCalls({ run: async (_model, prompt) => ({ text: "ok", usage: { prompt_tokens: 2 * estimateTokens(prompt) } }) }, { spent: 0, cap: 4_500 }, noDelay);
-    await calls.call("@cf/qwen/qwen3-30b-a3b-fp8", "x".repeat(400), 10);
+    await calls.call(MODELS.translator, "x".repeat(400), 10);
     return `calibration ratio ${calls.calibration().ratio}`;
   },
   "dry run|constructed: 2 text calls with usage, then 2 Clef requests of which 1 reports usage": async () => {
@@ -778,8 +780,8 @@ const cases: Record<string, () => Promise<string>> = {
       run: async () => ({ text: "ok", usage: { prompt_tokens: 10 } }),
       decide: async () => (clef++ === 0 ? { answers: {}, usage: { prompt_tokens: 10 } } : { answers: {} }),
     }, { spent: 0, cap: 4_500 }, noDelay);
-    await calls.call("@cf/qwen/qwen3-30b-a3b-fp8", "x".repeat(40), 10);
-    await calls.call("@cf/qwen/qwen3-30b-a3b-fp8", "x".repeat(40), 10);
+    await calls.call(MODELS.translator, "x".repeat(40), 10);
+    await calls.call(MODELS.translator, "x".repeat(40), 10);
     const { clefRequest } = await import("@oss-knowledge-base/reference-pipeline");
     const request = clefRequest([], KAFKA_DIGEST_PROFILE);
     await calls.decide("@cf/cloudflare/clef-flash", request);
@@ -927,9 +929,9 @@ const cases: Record<string, () => Promise<string>> = {
   },
   "spend|constructed: the 51st model request of one run": async () => {
     const calls = new ModelCalls({ run: async () => "ok" }, { spent: 0, cap: 1_000_000 }, noDelay);
-    for (let n = 0; n < MAX_CALLS_PER_RUN; n += 1) await calls.call("@cf/qwen/qwen3-30b-a3b-fp8", "p", 10);
+    for (let n = 0; n < MAX_CALLS_PER_RUN; n += 1) await calls.call(MODELS.translator, "p", 10);
     const before = calls.limited;
-    const last = await calls.call("@cf/qwen/qwen3-30b-a3b-fp8", "p", 10);
+    const last = await calls.call(MODELS.translator, "p", 10);
     return MAX_CALLS_PER_RUN === 50 && !before && last === undefined && calls.limited && calls.calls === 50 ? "skipped; limited true" : `${calls.calls}`;
   },
   // Slice 2c.
@@ -1003,8 +1005,8 @@ const cases: Record<string, () => Promise<string>> = {
   },
   "call order|constructed: a ModelCalls ceiling of 3 requests": async () => {
     const calls = new ModelCalls({ run: async () => "ok" }, { spent: 0, cap: 1_000_000 }, noDelay, 3);
-    for (let n = 0; n < 3; n += 1) await calls.call("@cf/qwen/qwen3-30b-a3b-fp8", "p", 10);
-    const fourth = await calls.call("@cf/qwen/qwen3-30b-a3b-fp8", "p", 10);
+    for (let n = 0; n < 3; n += 1) await calls.call(MODELS.translator, "p", 10);
+    const fourth = await calls.call(MODELS.translator, "p", 10);
     return fourth === undefined && calls.limited && calls.calls === 3 ? "the 4th request is skipped; limited true" : `${calls.calls}`;
   },
   "call order|constructed: captured week with a Clef cap of 3 requests": async () => {
@@ -1028,8 +1030,34 @@ const cases: Record<string, () => Promise<string>> = {
     const { bucket, result } = await published(model);
     const { zh } = await objects(bucket, result);
     const translations = model.prompts.filter((prompt) => prompt.startsWith(TRANSLATE_PROMPT.slice(0, 40)));
-    return translations.length === 1 && translations[0]!.trimEnd().endsWith("/no_think") && zh.coverage.notTranslated === 0
-      ? "1 translation call for every item; its prompt ends with /no_think" : `${translations.length}`;
+    return translations.length === 1 && translations[0]!.trimEnd().endsWith("</items>") && !translations[0]!.includes("/no_think") && zh.coverage.notTranslated === 0
+      ? "1 translation call for every item; no /no_think suffix (D117)" : `${translations.length}`;
+  },
+  // Amendment 2026-12-07 (D115–D118).
+  "translator|constructed: a cold run with a text model": async () => {
+    const model = new FakeModel();
+    const { bucket, result } = await published(model);
+    const { zh } = await objects(bucket, result);
+    const used = [...new Set(model.modelsUsed.filter((_, index) => model.calls[index] === "translate"))];
+    return `every translation call uses ${used.join(", ")}; revisions.translator.model is ${zh.revisions.translator.model === used[0] ? "the same" : zh.revisions.translator.model}; it ${used[0]! in PRICES ? "has" : "has no"} a price row`;
+  },
+  "text response|Workers AI returns {choices: [{message: {content: \"[]\"}}], usage} (chat-completions shape)": async () => {
+    const parsed = responseText({ id: "chatcmpl-1", choices: [{ index: 0, message: { role: "assistant", content: "[]" }, finish_reason: "stop" }], usage: { prompt_tokens: 568, completion_tokens: 58 } });
+    return `text ${parsed.text}; usage ${parsed.usage?.prompt_tokens === 568 ? "kept" : "lost"}`;
+  },
+  "thinking|constructed: a translator call and a summarizer call through WorkersAiModel": async () => {
+    const inputs: Record<string, unknown>[] = [];
+    const ai: AiBinding = { run: async (_model, input) => { inputs.push(input); return { response: "{}" }; } };
+    const model = new WorkersAiModel(ai, "osskb-digest-dev");
+    await model.run(MODELS.translator, "p", 10);
+    await model.run(MODELS.summarizer, "p", 10);
+    return `translator inputs carry chat_template_kwargs ${JSON.stringify(inputs[0]!.chat_template_kwargs).replace(/"/gu, "").replace(":", ": ")}; summarizer inputs carry ${"chat_template_kwargs" in inputs[1]! ? "some" : "none"}`;
+  },
+  "run record|constructed: the translation batch returns non-JSON twice, then a clean run": async () => {
+    const failed = (await published(new FakeModel((kind) => (kind === "translate" ? "not json" : undefined)))).result;
+    const clean = (await published(new FakeModel())).result;
+    return `failed run: notTranslated ${failed.notTranslated === failed.translatable ? "equals translatable" : `${failed.notTranslated} of ${failed.translatable}`} (${failed.translatable > 0 ? "> 0" : "0"}); `
+      + `clean run: notTranslated ${clean.notTranslated} of ${clean.translatable === failed.translatable ? "the same translatable" : clean.translatable}`;
   },
   "style|constructed: card sentences \"Omnia Ibrahim proposed Apache Kafka 4.4.0 RC4.\" and \"KIP-1349 moves snapshot frequency to bytes.\"": async () => {
     let done = false;
@@ -1868,5 +1896,69 @@ describe("Spec 014 D96: the English generated cache is seeded only from English 
     const { en } = await objects(bucket, result);
     expect(generatedTexts(en)).toContain(named);
     expect(model.calls).not.toContain("summarize");
+  });
+});
+
+/** Analytics Engine as the recorder sees it: `writeDataPoint` keeps the points, the history query returns the earlier ones. */
+class ReplayAnalytics implements AnalyticsSql {
+  readonly points: { indexes: string[]; blobs: string[]; doubles: number[] }[] = [];
+  writeDataPoint(point: { indexes: string[]; blobs: string[]; doubles: number[] }) { this.points.push(point); }
+  async query(input: { readonly params?: Record<string, string | number | boolean | null> }) {
+    return {
+      data: this.points.filter((point) => point.indexes[0] !== input.params?.runId).map((point) => ({
+        index1: point.indexes[0], blob3: point.blobs[2], weight: 1,
+        ...Object.fromEntries(point.doubles.map((value, index) => [`double${index + 1}`, value])),
+      })),
+    };
+  }
+}
+
+/** Two daily digest runs over the captured week with `OBSERVABILITY_SIGNALS` on; returns `digest.translation` after each. */
+async function translationRuleOverTwoRuns(model: DigestModel): Promise<RuleEntry[]> {
+  const bucket = new MemoryBucket();
+  await publish(bucket);
+  const storage = new MemoryStorage();
+  const analytics = new ReplayAnalytics();
+  let clock = NOW.getTime();
+  const recorder = new SignalRecorder({ environment: "development", sink: analytics, sql: analytics, now: () => clock, delay: noDelay });
+  const instance = new DigestRunner({
+    storage, bucket, profile: KAFKA_DIGEST_PROFILE, environment: "development", enabled: true, model,
+    now: () => new Date(clock), delay: noDelay, publisherBusy: async () => false,
+    signals: { recorder, sourceRunId: async () => "" },
+  });
+  const entries: RuleEntry[] = [];
+  for (let day = 0; day < 2; day += 1) {
+    await instance.alarm();
+    const lastRun = storage.values.get("lastRun") as { ok: boolean; trends: TrendResult };
+    expect(lastRun.ok).toBe(true);
+    entries.push(lastRun.trends.rules.find((rule) => rule.id === "digest.translation")!);
+    clock += 24 * 60 * 60 * 1_000;
+  }
+  expect(analytics.points).toHaveLength(2);
+  return entries;
+}
+
+describe("Spec 028 amendment 2026-12-07: digest.translation through the digest run", () => {
+  // What Dev and Prod returned from 2026-11-20 on (read from /health 2026-12-07).
+  const deprecated = () => new ModelCallError("5028: @cf/qwen/qwen3-30b-a3b-fp8 was deprecated on 2026-11-20. See the model catalog for alternatives", 5_028);
+
+  test("OB35: a translator the catalog no longer serves (5028 on every translation call) fires on the first run and names the repeated code on the second, while the run stays ok", async () => {
+    const [first, second] = await translationRuleOverTwoRuns(new FakeModel((kind) => (kind === "translate" ? deprecated() : undefined)));
+    expect(first).toMatchObject({ status: "firing", value: 1, job: "digest", source: "analytics" });
+    expect(first!.reason).toMatch(/^\d+ of \d+ items not translated; model error 5028 in this run$/u);
+    expect(second).toMatchObject({ status: "firing", value: 1, since: first!.since });
+    expect(second!.reason).toMatch(/model error 5028 in 2 consecutive runs$/u);
+  });
+
+  test("OB35 (control): with a translator that answers, the rule is ok on both runs", async () => {
+    const entries = await translationRuleOverTwoRuns(new FakeModel());
+    expect(entries.map((entry) => [entry.status, entry.value, entry.since])).toEqual([["ok", 0, null], ["ok", 0, null]]);
+  });
+
+  test("OB35: a model error that leaves the translations intact (5028 on every summary call) warns on the first run and fires on the second", async () => {
+    const entries = await translationRuleOverTwoRuns(new FakeModel((kind) => (kind === "summarize" ? deprecated() : undefined)));
+    expect(entries.map((entry) => [entry.status, entry.value])).toEqual([["warn", 0], ["firing", 0]]);
+    expect(entries[1]!.reason).toBe("model error 5028 in 2 consecutive runs");
+    expect(entries[1]!.since).toBe(entries[0]!.since);
   });
 });

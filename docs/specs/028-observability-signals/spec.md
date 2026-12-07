@@ -1,6 +1,6 @@
 # Spec 028: Observability signals (metrics first)
 
-Status: Partially implemented (owner intent 2026-10-21: metrics → structured logs → traces; D1 decided 2026-10-21: metrics in Workers Analytics Engine; refreshed 2026-10-22: every scheduled job is a signal source with one common schema (OB22–OB31); D2–D10 decided by owner 2026-10-22 per the recorded recommendations; slice 0 (Wrangler 4.148.0, OB30) implemented 2026-10-22; slice 1 (signal code behind `OBSERVABILITY_SIGNALS`, off everywhere, no binding) implemented 2026-10-23; Dev enable (flag `on`, `SIGNALS` → `osskb_signals_dev`, `ANALYTICS_SQL`; Dev config only) 2026-10-23; history query fixed for the binding's schema 2026-10-23 (no `_sample_interval`, weighted `COUNT(*)`, no column aliases); OB19–OB21, OB31 pending on Dev; Prod and slices 2–3 not started)
+Status: Partially implemented (owner intent 2026-10-21: metrics → structured logs → traces; D1 decided 2026-10-21: metrics in Workers Analytics Engine; refreshed 2026-10-22: every scheduled job is a signal source with one common schema (OB22–OB31); D2–D10 decided by owner 2026-10-22 per the recorded recommendations; slice 0 (Wrangler 4.148.0, OB30) implemented 2026-10-22; slice 1 (signal code behind `OBSERVABILITY_SIGNALS`, off everywhere, no binding) implemented 2026-10-23; Dev enable (flag `on`, `SIGNALS` → `osskb_signals_dev`, `ANALYTICS_SQL`; Dev config only) 2026-10-23; history query fixed for the binding's schema 2026-10-23 (no `_sample_interval`, weighted `COUNT(*)`, no column aliases); OB19–OB21, OB31 pending on Dev; Prod and slices 2–3 not started; amendment 2026-12-07: `digest.translation` and the digest's c3–c5 (Behavior 20, OB33–OB36))
 Date: 2026-10-21 (refreshed 2026-10-22)
 Traceability: enforced
 Builds on: Spec 010, 011, 018, 021 (freshness and stalls), Spec 008 and 018 (R2 Class A invariant), Spec 014 (digest), Spec 016 (embedding job), Spec 019 amendment (7) (identity-links and kip-pages jobs), Spec 026 (cost guard and its 2026-10-21 dollar budget), Spec 029 (R2 retention job), Spec 027 (read-only SRE agent, PR #106, not merged)
@@ -310,7 +310,7 @@ Numbered after the first draft's 12 behaviors; nothing above is renumbered.
     | `job` | c1 | c2 | c3 | c4 | c5 | c6 |
     | --- | --- | --- | --- | --- | --- | --- |
     | `publication` | github ok | mail ok | jira ok | `pollTruncated` | `copiedObjectCount` | `reusedObjectCount` |
-    | `digest` | `candidates` | rejections (sum) | | | | |
+    | `digest` | `candidates` | rejections (sum) | `notTranslated` (amendment 2026-12-07) | `translatable` | model error code (the most frequent of the run; 0 for none) | |
     | `embedding` | `embeddedThisRun` | `pending` | `quarantined` | `deletedThisRun` | | |
     | `cost-guard` | breaker tripped | `budget.overageUsd` | `budget.projectedOverageUsd` | `r2ClassASpike.last24h` | | |
     | `retention` | `deleted.objects` | `deleted.bytes` | `remaining` | `candidates.objects` | dry run | |
@@ -369,6 +369,29 @@ Numbered after the first draft's 12 behaviors; nothing above is renumbered.
     `apps/data-publisher-worker` and `apps/web` from the locked 4.125.0 to
     ≥ 4.145.0 (the `analytics` binding) with no other change, and
     `bun run test:ci` stays green; slice 1 starts only after it merges.
+20. **`digest.translation` (analytics, at the end of a digest run;
+    amendment 2026-12-07).** From the run's own point and the previous
+    digest point (the `job.*` query, no extra `SELECT`):
+
+    | Status | Condition |
+    | --- | --- |
+    | `firing` | `notTranslated` (c3) is more than 20 % of `translatable` (c4), in this run alone; or the run's model error code (c5) is not 0 and equals the previous run's |
+    | `warn` | the run has a model error code and the previous run has another one or none |
+    | `ok` | otherwise, also when `translatable` is 0 |
+
+    `value` is c3 ÷ c4 (0 when c4 is 0), `reason` says which condition
+    holds, and `since` is the oldest of the consecutive runs with the same
+    finding. A point written before c3–c5 existed has 0 in each and is read
+    as no share and no code. Example: the Dev run of 2026-12-06 left 61 of
+    61 items in English with 8 errors of code 5028 (Spec 014's amendment of
+    the same date); the rule is `firing` on that run, and every digest rule
+    that existed then was `ok`. Why two conditions: the share catches a
+    translator that fails in any way; the repeated code also catches a
+    classifier or summarizer that fails while translations still pass.
+    Accepted costs: one slot holds one code, so a second code in the same
+    run is not compared; an error without a Workers AI code (a 429 with no
+    number) is no code; like every analytics rule it is `unknown` when the
+    history query fails.
 
 ### Slice 1 as implemented (2026-10-23)
 
@@ -460,6 +483,13 @@ job without a wall budget, and moved the `r2Counted` 0 row to the cost guard
 row, the miss cap boundary (50 vs 51, A1) and the 2026-10-13 recurrence
 with counters; the 2026-10-13 shape still fires.
 
+The 2026-12-07 amendment added the `digest.translation` rows (OB33).
+`signals.test.ts` calls `trendRules` and `digestSignalRun` directly (OB33,
+OB34). OB35 is in `digest-run.test.ts`: it runs `DigestRunner.alarm` twice
+over the captured week with a `SignalRecorder` whose history query returns
+the points the first run wrote, so the rule is judged from the run's own
+record, not from hand-written counters.
+
 <!-- test-plan:start apps/data-publisher-worker/test/signals.cases.ts -->
 | id | rule | input | status |
 | --- | --- | --- | --- |
@@ -524,6 +554,16 @@ with counters; the 2026-10-13 shape still fires.
 | OB27 | job.r2ClassA | 5,001, median 100 | firing |
 | OB27 | job.r2ClassA (publication 2026-10-13 shape) | 8,190, median 800 | firing |
 | OB27 | job.r2ClassA (cost-guard, r2Counted 0) | any | no entry |
+| OB33 | digest.translation | 12 of 60 not translated (20 %) | ok |
+| OB33 | digest.translation | 13 of 60 not translated | firing |
+| OB33 | digest.translation | 61 of 61 not translated (Dev 2026-12-06) | firing |
+| OB33 | digest.translation | 0 of 0 (nothing to translate) | ok |
+| OB33 | digest.translation | error code 5028, previous run none | warn |
+| OB33 | digest.translation | error code 5028, no previous point | warn |
+| OB33 | digest.translation | error code 5028, previous run 3036 | warn |
+| OB33 | digest.translation | error code 5028, previous run 5028 | firing |
+| OB33 | digest.translation | error code 5028, previous runs none then 5028 (not consecutive) | warn |
+| OB33 | digest.translation | 3 of 60 not translated, no error code, previous run 5028 | ok |
 <!-- test-plan:end -->
 
 ## Acceptance
@@ -558,6 +598,9 @@ tag.
 - OB14: given `writeDataPoint` throwing, or the `SIGNALS` or `ANALYTICS_SQL` binding missing, the publication completes and reports ok, the state rules are evaluated, the analytics rules are `unknown` with a reason, and the error is logged with its `runId` → pipeline test.
 - OB15: given the SQL query throwing with `retryable: true` it is retried once after a bounded backoff, with `retryable: false` not at all, and on failure the analytics rules are `unknown` and `lastError` is set; given a history row with `weight` 10, or without `weight`, the rules reading it are `unknown` (`sampled`); given two points with the same `index1` (a retried run) they count once → trend test.
 - OB16: given a token value in an error text, no data point, query parameter, `/health` body or log object contains it → sanitizer test.
+- OB33: `digest.translation` gives the statuses of the test-plan rows (share boundary 20 %, the Dev 2026-12-06 run, nothing to translate, a code with no, another, the same and a non-consecutive previous code) → case rows.
+- OB34: `digestSignalRun` puts `notTranslated`, `translatable` and the run's most frequent model error code in c3–c5; errors without a code give 0, a tie gives the smaller code, and a record without the fields gives 0, 0, 0 → point test.
+- OB35: through `DigestRunner` with signals on, over two daily runs of the captured week: a translator that answers 5028 on every call gives `firing` on the first run (every item not translated) and names the code as repeated on the second, while both runs report `ok`; a translator that answers gives `ok` twice (control); a 5028 on every summary call with translations intact gives `warn`, then `firing` → run test.
 
 ### Budget
 - OB17: [measure] slice 1 adds per run 1 `writeDataPoint`, ≤ 3 SQL queries (1 retry each at most), 0 extra Durable Object writes and 0 R2, Workers AI or external HTTP requests; `/health` makes 0 queries and its evaluation stays under 5 ms CPU; measured by `bun test test/signals.test.ts -t OB17` (in `apps/data-publisher-worker`), which counts binding calls and times the evaluation.
@@ -569,6 +612,7 @@ tag.
 - OB31: [deploy] on Dev, after one daily cycle with `OBSERVABILITY_SIGNALS=on`, `osskb_signals_dev` holds one point per job run of that cycle (publication, digest, cost-guard, identity-links, kip-pages, and embedding while pending; retention once enabled), each with its own `runId` matching the job's `/health` record and `_sample_interval` 1, and `/health.signals` has a `job.missed` entry per enabled job.
 - OB32: given a put that fails once with a transient R2 error and then succeeds, and a conditional put whose precondition fails, the publication's R2 destination counts `putRetries` 1 and `conditionalMisses` 1 (each also in `classA`); `/health` `lastRun.r2` carries `{classA, classB, putRetries, conditionalMisses}` for that run only; each retried request (put, head or get) logs one line naming the operation, the key and the error, as `{message, runId, job}` while signals are on; a head retry is no put retry → destination and pipeline tests (D11).
 - OB21: [deploy] on Dev, the introspection endpoint on `logs.workersLogs` (with `include_custom_attributes=true`) shows the column holding `runId`; one SQL query (HTTP SQL API by the operator, and the binding if it accepts the dataset) returns a run's log lines and its WAE point by `runId`; the spec and feature map record whether the binding can read `logs.workersLogs`.
+- OB36: [deploy] on Dev after the amendment's deploy and one digest run, `/health.signals.rules` has `digest.translation` for job `digest` with status `ok` and `value` ≤ 0.2; the run's point in `osskb_signals_dev` has `double9` = `lastRun.notTranslated` and `double10` = `lastRun.translatable`.
 
 ## Cost estimate per slice
 
@@ -583,6 +627,12 @@ Allowances are those of Verified sources; both environments are on one account.
 | Monitors (D5, if adopted) | ≥ 1 query a minute per monitor | not estimated: Monitors and SQL API pricing are not documented | unknown |
 
 ## Caveats
+
+- **`digest.translation` on Prod (2026-12-07).** Prod has no
+  `/health.signals` (the flag is off there, see Rollout), so the rule is
+  visible on Dev only. Until Prod is enabled, a translator failure on Prod
+  shows in `/health.digest.lastRun` (`notTranslated`, `translatable`,
+  `modelErrors`) and on the page ("Not translated").
 
 - **Adaptive sampling.** WAE samples heavy traffic per index; at about one
   point per run per index nothing should be sampled. That is an inference;

@@ -7,7 +7,7 @@
  * limit; binding calls authenticate automatically. The exception shapes are not documented, so
  * they are mapped from the message here and confirmed on Dev (D35, D88).
  */
-import type { ClefModel, ClefRequest, ClefResponse, PricedModel } from "@oss-knowledge-base/reference-pipeline";
+import { THINKING_OFF, type ClefModel, type ClefRequest, type ClefResponse, type PricedModel } from "@oss-knowledge-base/reference-pipeline";
 import { ModelCallError, type DigestModel, type ModelUsage } from "./model";
 
 /** The part of the `Ai` binding the digest uses. */
@@ -27,10 +27,15 @@ export function toModelCallError(error: unknown): ModelCallError {
   return new ModelCallError(message, code === undefined ? undefined : Number(code), status);
 }
 
-/** Text from a text-generation response; qwen3 may prefix a `<think>` block. */
+/**
+ * Text from a text-generation response. Workers AI has two shapes: `{response, usage}` (llama) and
+ * the chat-completions shape `{choices: [{message: {content}}], usage}` (gemma 4; Spec 014 D116,
+ * read from the model's schema and a Dev call on 2026-12-07). A model may prefix a `<think>` block.
+ */
 export function responseText(response: unknown): { text: string; usage?: ModelUsage } {
-  const body = (response ?? {}) as { response?: unknown; usage?: ModelUsage };
-  const raw = typeof body.response === "string" ? body.response : JSON.stringify(body.response ?? "");
+  const body = (response ?? {}) as { response?: unknown; choices?: readonly { readonly message?: { readonly content?: unknown } }[]; usage?: ModelUsage };
+  const content = body.response ?? body.choices?.[0]?.message?.content;
+  const raw = typeof content === "string" ? content : JSON.stringify(content ?? "");
   const text = raw.replace(/<think>[\s\S]*?<\/think>/gu, "").trim();
   return body.usage === undefined ? { text } : { text, usage: body.usage };
 }
@@ -49,6 +54,7 @@ export class WorkersAiModel implements DigestModel {
         messages: [{ role: "user", content: prompt }],
         max_tokens: maxTokens,
         temperature: 0,
+        ...(THINKING_OFF.has(model) ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       }, this.options);
       return responseText(response);
     } catch (error) {

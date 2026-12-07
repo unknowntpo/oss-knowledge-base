@@ -1,6 +1,6 @@
 # Spec 014: Kafka topic digest
 
-Status: Implemented (slices 1–3 and 2b–2e: #33, #35, #36, #40, #43, #44, #68; accepted 2026-10-08; D95 error redaction 2026-10-19; D96 English sentence cache 2026-10-19; D97–D102 status wording and translation gate 2026-10-20; D103–D108 importance rubric v2, D34 hit rule, glossary v2 2026-10-24; D109–D114 Prod as an experimental feature, amendment 2026-10-28); the digest runs on Dev (`DIGEST_ENABLED`, cron 22:47 UTC); on Prod the enable PR (#184, 2026-10-28) sets `DIGEST_ENABLED=true`, live from the tag after `v0.3.5` (cron 23:17 UTC, D113); every digest page shows the experimental label (D109–D112) until D34 and D102 pass
+Status: Implemented (slices 1–3 and 2b–2e: #33, #35, #36, #40, #43, #44, #68; accepted 2026-10-08; D95 error redaction 2026-10-19; D96 English sentence cache 2026-10-19; D97–D102 status wording and translation gate 2026-10-20; D103–D108 importance rubric v2, D34 hit rule, glossary v2 2026-10-24; D109–D114 Prod as an experimental feature, amendment 2026-10-28); the digest runs on Dev (`DIGEST_ENABLED`, cron 22:47 UTC); on Prod the enable PR (#184, 2026-10-28) sets `DIGEST_ENABLED=true`, live from the tag after `v0.3.5` (cron 23:17 UTC, D113); every digest page shows the experimental label (D109–D112) until D34 and D102 pass; D115–D119 translator replaced after Cloudflare stopped serving qwen3 (amendment 2026-12-07; the model is the implementer's recommendation, owner confirmation pending)
 Date: 2026-10-06 (amended 2026-10-08 after design review)
 Traceability: enforced
 Builds on: Spec 002, Spec 005, Spec 008 (ADR-0013), Spec 010, Spec 011, Spec 012 (ADR-0014), Spec 013
@@ -423,8 +423,9 @@ dry run: POST /digest/run?dryRun=1 (Dev) returns both objects, writes nothing
   - **Summarizer:** `@cf/meta/llama-3.3-70b-instruct-fp8-fast` at
     temperature 0. This is still open (open question 2); qwen3-30b-a3b is
     the cheaper comparison candidate.
-  - **Translator:** `@cf/qwen/qwen3-30b-a3b-fp8`. Its `<think>` blocks are
-    stripped from the output.
+  - **Translator:** `@cf/google/gemma-4-26b-a4b-it` since 2026-12-07 (D115;
+    `@cf/qwen/qwen3-30b-a3b-fp8` before, which Cloudflare stopped serving on
+    2026-11-20). `<think>` blocks are stripped from the output.
   - **Gateway:** every call goes through `env.AI.run(model, inputs,
     { gateway: { id: DIGEST_GATEWAY_ID, skipCache: true } })`.
 
@@ -860,8 +861,8 @@ Ties are broken by display id, ascending, unless a rule says otherwise.
       - A thread missing from the response also gets rules features.
       - Unknown ids are ignored.
     - **Translation.** Batches of 60 items, so a week's items fit in one
-      or two calls. The prompt ends with `/no_think`, qwen3's switch that
-      skips its thinking block.
+      or two calls. Reasoning is switched off in the request (D117; until
+      2026-12-07 the prompt ended with `/no_think`, qwen3's switch).
       - Output that is not JSON is retried once (Behavior 14). Then every
         item in the batch is "Not translated".
       - A missing item is "Not translated". An unknown id is ignored.
@@ -1042,7 +1043,8 @@ Ties are broken by display id, ascending, unless a rule says otherwise.
         backport, 回移, 向後移植, or 移植回 (Dev 2026-10-23 #2 dropped
         "to be backported"); each of the four renderings passes.
       These are the only words outside the parentheses the guard compares.
-    - The translator is `@cf/qwen/qwen3-30b-a3b-fp8` (decided 2026-10-08).
+    - The translator was `@cf/qwen/qwen3-30b-a3b-fp8` (decided 2026-10-08)
+      and is `@cf/google/gemma-4-26b-a4b-it` since 2026-12-07 (D115).
 26. **Counts and window label.**
     - Counts are computed from the digest object's arrays, never stored, by
       one function: stats, the section anchors ("Proposals · n",
@@ -1699,7 +1701,7 @@ synthetic; the others use values captured from Dev.
 | D74 | call order | constructed: a ModelCalls ceiling of 3 requests | the 4th request is skipped; limited true |
 | D74 | call order | constructed: captured week with a Clef cap of 3 requests | 3 Clef requests; the other threads get rules features; limited true |
 | D75 | bounds | constructed: the max_tokens of each call kind in a cold run | card 500, proposal 160, highlights 800, translation 4000 |
-| D75 | bounds | captured week, cold run with Clef | 1 translation call for every item; its prompt ends with /no_think |
+| D75 | bounds | captured week, cold run with Clef | 1 translation call for every item; no /no_think suffix (D117) |
 | D78 | style | constructed: card sentences "Omnia Ibrahim proposed Apache Kafka 4.4.0 RC4." and "KIP-1349 moves snapshot frequency to bytes." | style {sentences 2, personLed 1}; summarizer prompt digest-prompts@5 |
 | D79 | coverage | constructed: the translation batch returns non-JSON twice | en and zh-Hant coverage identical; notTranslated equals the zh-Hant items marked Not translated |
 | D79 | coverage | constructed: a complete en with an incomplete zh-Hant, retried | a new pair with identical coverage; the pointer names both new objects |
@@ -1741,6 +1743,10 @@ synthetic; the others use values captured from Dev.
 | D94 | spend | constructed: 4 calls started together, each fitting the cap alone, 2 fitting together | 2 run; 2 skipped; limited true; spend within the cap |
 | D99 | translate | constructed: a card sentence "… (KAFKA-PR-n, open)." is translated with 已合併 in its parentheses | that item Not translated (English kept); rejections["translate:status-drift"] 1; not cached; the other items translated |
 | D100 | translate | constructed: Kafka profile with glossary kafka-glossary@2 | revisions.translator.prompt digest-prompts@5\|kafka-glossary@2; every translation prompt lists offloading → 卸載 and 磁碟 not 磁盤 |
+| D115 | translator | constructed: a cold run with a text model | every translation call uses @cf/google/gemma-4-26b-a4b-it; revisions.translator.model is the same; it has a price row |
+| D116 | text response | Workers AI returns {choices: [{message: {content: "[]"}}], usage} (chat-completions shape) | text []; usage kept |
+| D117 | thinking | constructed: a translator call and a summarizer call through WorkersAiModel | translator inputs carry chat_template_kwargs {enable_thinking: false}; summarizer inputs carry none |
+| D118 | run record | constructed: the translation batch returns non-JSON twice, then a clean run | failed run: notTranslated equals translatable (> 0); clean run: notTranslated 0 of the same translatable |
 <!-- test-plan:end -->
 
 **Slice 3: browser.** Case file
@@ -1931,7 +1937,8 @@ moved to Spec 015) and D52 (stored counts; counts are now computed only).
   and translation still run; at most 20 Clef requests run.
 - D75: the bounds are card 500, proposal row 160, highlights 800 and
   translation 4,000 tokens; translation sends up to 60 items per call and
-  its prompt ends with `/no_think`.
+  its prompt has no `/no_think` suffix (D117 switches reasoning off in the
+  request).
 - D76: Uncategorized holds the non-routine threads whose effective topic is
   `other`, ordered by score; no card has topic `other`.
 - D77: This week shows Uncategorized as a collapsed section with its count,
@@ -2389,6 +2396,30 @@ moved to Spec 015) and D52 (stored counts; counts are now computed only).
   first 23:17 UTC run, `lastRun.ok` is true and `limited` false, and Prod
   `/kafka/` shows the digest with the label in en and zh-Hant.
 
+### Translator model (amendment 2026-12-07)
+- D115: `MODELS.translator` is `@cf/google/gemma-4-26b-a4b-it`; every
+  translation call of a run uses it, `revisions.translator.model` names it
+  (so translations cached under the previous model are not reused), and the
+  price table has its row (9,091 and 27,273 neurons per M tokens) → case
+  row.
+- D116: `responseText` reads the chat-completions shape
+  `{choices: [{message: {content}}], usage}` as well as `{response, usage}`,
+  and keeps `usage` → case row.
+- D117: a translator call through `WorkersAiModel` sends
+  `chat_template_kwargs: {enable_thinking: false}`; a summarizer call sends
+  none; the translation prompt has no `/no_think` suffix → case rows (D117,
+  D75).
+- D118: the run record carries `notTranslated` and `translatable`. When
+  every translation batch fails they are equal and above 0; on a clean run
+  `notTranslated` is 0 of the same `translatable`; a failed run has 0 and
+  0 → case row.
+- D119: [deploy] after the deploy and one digest run, on that environment
+  `GET /api/digest?projectId=apache-kafka&locale=zh-Hant` contains Han
+  characters, its `coverage.notTranslated` is ≤ 20 % of the run's
+  `translatable`, `revisions.translator.model` is
+  `@cf/google/gemma-4-26b-a4b-it`, and `/health.digest.lastRun.modelErrors`
+  has no entry with code 5028.
+
 ## Slices
 
 Each slice is its own PR. A slice's tests are named with the IDs it covers.
@@ -2713,6 +2744,109 @@ Agents do not create these. The merge PR needs none of them.
    a rollback needs no R2 write?
 2. `bun run measure:search-query-budget` and `DAILY_NEURON_BUDGET` count one
    digest cap only. Should they count both digests and the SRE agent?
+
+## Translator model replacement (amendment 2026-12-07)
+
+### Problem
+
+Cloudflare stopped serving `@cf/qwen/qwen3-30b-a3b-fp8` on 2026-11-20. Every
+translation call has failed since, the digest kept the English text for every
+item (Behavior 25), and the run stayed `ok`.
+
+### Example (read 2026-12-07, anonymous GET)
+
+| Environment | `/health.digest.lastRun` | `GET /api/digest?…&locale=zh-Hant` |
+| --- | --- | --- |
+| Dev, run 2026-12-06 22:48 UTC | `ok: true`; 8 `modelErrors`, each `5028: @cf/qwen/qwen3-30b-a3b-fp8 was deprecated on 2026-11-20` | 0 Han characters in 349,677 bytes; `coverage.notTranslated` 61 (all 61 translatable items) |
+| Prod, run 2026-12-06 23:19 UTC | `ok: true`; 4 `modelErrors`, same text | 0 Han characters in 346,025 bytes; `coverage.notTranslated` 58 |
+
+The six digest rules of `/health.signals` were all `ok` on Dev. The missing
+alert is Spec 028's amendment of the same date (`digest.translation`).
+
+### Forces (約束)
+
+| ID | Force | Kind | Source | Conflicts |
+| --- | --- | --- | --- | --- |
+| FC1 | The zh-Hant digest must be in Chinese again on Prod. | hard limit | Example above | |
+| FC2 | Kafka terms stay in English and wording is Taiwan usage. | owner taste | D106 (owner 2026-10-24) | FC3 |
+| FC3 | The digest stays inside its 5,000-neuron daily cap. | hard limit | Behavior 15 | FC2 |
+| FC4 | The model must not be about to disappear again. | quality | 5028 on 2026-11-20 | |
+| FC5 | A failed translation keeps the English text and never fails the run. | hard limit | Behavior 25 | |
+
+FC4 has no evidence: the catalog (`wrangler ai models list`) has no planned
+deprecation field. It is accepted as a cost and covered by the Spec 028
+rule instead of by the model choice.
+
+### Candidates (measured 2026-12-07)
+
+The same 20 items of the Dev digest of 2026-12-06 went through
+`translatePrompt(KAFKA_DIGEST_PROFILE)`, `protect`, `parseModelJson`,
+`restore`, `translationStatusDrift` and `glossaryViolations`, in two calls
+(2 and 18 items) per model, `temperature` 0, `max_tokens` 4,000, reasoning
+off where the model has the switch. The calls went from a local
+`wrangler dev` with an `AI` binding, not through the AI Gateway. Neurons are
+the response's `usage.neurons`; 176 in total (about $0.002).
+
+| Model (catalog price per M tokens, in / out) | Verified | Glossary flags | 18-item call | Neurons for 20 items | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `@cf/google/gemma-4-26b-a4b-it` ($0.10 / $0.30) | 20/20 | 0 | 13.4 s | 34.7 | Most natural; keeps Clients, producer, topic, offset in English; Taiwan wording. "reconciliation" became 一致性. |
+| `@cf/zai-org/glm-4.7-flash` ($0.0605 / $0.40) | 20/20 | 0 | 8.3 s | 42.9 | Fastest. "Clients" became 用戶 once and 用戶端 once; "Consumer" became "Consumer group"; one item lost its "(投票中)"; full-width parentheses. |
+| `@cf/mistralai/mistral-small-3.1-24b-instruct` ($0.351 / $0.555) | 20/20 | 0 | 13.0 s | 98.6 | Mistranslations ("cluster mirrors" → 叢集映像檔), a doubled 以, half-width full stops. |
+
+Not tried: `@cf/qwen/qwen3.8-27b` (output about 10 × the old price) and
+`@cf/openai/gpt-oss-20b` (reasoning is mandatory, so output tokens are not
+bounded). The null design (keep qwen3) fails FC1.
+
+### Decision
+
+`@cf/google/gemma-4-26b-a4b-it` (FC1, FC2, FC3). It is the implementer's
+recommendation: the coordinator did not relay the owner's choice, so the
+owner confirms or changes it in the PR. Changing it is one constant
+(`MODELS.translator`) and one price row.
+
+### Behavior changes
+
+- **D115.** `MODELS.translator` is `@cf/google/gemma-4-26b-a4b-it` (FC1).
+  The translator revision is `<model>|<prompt revision>`, so no translation
+  cached under qwen3 is reused; there were none to lose.
+- **D116.** gemma 4 answers in the chat-completions shape, so
+  `responseText` also reads `choices[0].message.content` (FC1).
+- **D117.** gemma 4 reasons by default and reasoning tokens are output
+  tokens. The request sends `chat_template_kwargs: {enable_thinking: false}`
+  for the models in `THINKING_OFF`; `/no_think` is removed (FC3).
+- **D118.** The run record carries `notTranslated` and `translatable`, the
+  inputs of Spec 028's `digest.translation` (FC5: the run still reports
+  `ok`).
+
+### Budget
+
+`bun run digest -- measure` after the change: cold 1,705 neurons
+(translation 43), steady 1,339, against the limits 4,500 and 2,000. The
+first run after the deploy translates every item (about 106 neurons at the
+measured rate for 61 items).
+
+### Not measured
+
+- The production batch is up to 60 items in one call; the trial's largest
+  call had 18. A cut-off answer is retried once and then shows as
+  `notTranslated` (Behavior 25), which `digest.translation` reports.
+- The golden-set gates (D34, D102) were not rerun on gemma 4 output.
+
+### Operator sequence (after the merge; deploys are the owner's decision)
+
+1. Dev deploys on the merge. Before the 22:47 UTC digest cron, `/health`
+   still shows the previous run.
+2. After the next Dev digest run: `digest.lastRun.ok` true, no `modelErrors`
+   entry with code 5028, `notTranslated` ≤ 20 % of `translatable`, and
+   `signals.rules` has `digest.translation` with status `ok`. The zh-Hant
+   digest contains Han characters (D119).
+3. Stop condition: `digest.translation` is `firing` after that run. Read
+   `modelErrors`; if the model answers in another shape or refuses the
+   request, revert the merge commit (the digest then shows English with
+   "Not translated", as today).
+4. Prod: a `v*` tag after step 2 passed on Dev. Prod has no `/health.signals`
+   yet (Spec 028 is not enabled there), so check D119 by hand after the
+   23:17 UTC run.
 
 ## Planned feature-map and gardening updates (in the implementation PR)
 

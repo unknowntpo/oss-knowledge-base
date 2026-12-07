@@ -8,7 +8,7 @@ import { parseClassification } from "./classify";
 import { clefRequest, clefRequestTokens, packClefBatches } from "./clef";
 import { estimateTokens, MAX_TOKENS, neurons, type PricedModel } from "./estimate";
 import { cardInput, mix } from "./mixing";
-import { HIGHLIGHTS_PROMPT, NO_THINK, SUMMARIZE_PROMPT, translatePrompt } from "./prompts";
+import { HIGHLIGHTS_PROMPT, SUMMARIZE_PROMPT, translatePrompt } from "./prompts";
 import { chooseHighlights, digestCounts } from "./present";
 import { proposalRows } from "./proposals";
 import { protect } from "./protect";
@@ -168,8 +168,14 @@ export const BATCH = { classify: 20, translate: 60 } as const;
 export const MODELS = {
   classifier: "@cf/cloudflare/clef-flash",
   summarizer: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-  translator: "@cf/qwen/qwen3-30b-a3b-fp8",
+  translator: "@cf/google/gemma-4-26b-a4b-it",
 } as const satisfies Record<string, PricedModel>;
+
+/**
+ * D117: models whose reasoning is switched off in the request (`chat_template_kwargs.enable_thinking`
+ * false). Reasoning tokens are billed as output and count against `max_tokens`.
+ */
+export const THINKING_OFF: ReadonlySet<PricedModel> = new Set<PricedModel>([MODELS.translator]);
 
 function citedThreads(threads: readonly Thread[]): Map<string, CitedThread> {
   return new Map(threads.map((thread) => [thread.displayId, { title: thread.title, source: thread.source, status: thread.status }]));
@@ -340,7 +346,7 @@ export function measure(fixture: DigestFixture, recorded: RecordedResponses, pro
   let translationCalls = 0;
   for (let index = 0; index < items.length; index += BATCH.translate) {
     const batch = items.slice(index, index + BATCH.translate);
-    const input = `${translatePrompt(profile)}\n<items>\n${batch.map((text) => protect(text, []).masked).join("\n")}\n</items>\n${NO_THINK}`;
+    const input = `${translatePrompt(profile)}\n<items>\n${batch.map((text) => protect(text, []).masked).join("\n")}\n</items>`;
     // zh-Hant output: about one CJK character (one token) per two English characters.
     const outputTokens = Math.ceil(batch.reduce((sum, text) => sum + text.length, 0) / 2);
     translation += neurons(MODELS.translator, estimateTokens(input), Math.min(outputTokens, MAX_TOKENS.translation));
