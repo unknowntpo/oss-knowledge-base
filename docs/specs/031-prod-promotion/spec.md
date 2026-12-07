@@ -84,7 +84,11 @@ was 15 minutes to 1.5 hours. When no one did, it was days to weeks.
 | this PR | yes | `promotion-machinery` (`.github/`, `scripts/release/`) | `digest` |
 
 So the range deploys, needs the owner, and runs the digest once on Dev and once
-on Prod. `bun scripts/release/promote.ts classify --head origin/main` printed
+on Prod. The run summary's first line, from `classify --head origin/main` at
+`f778960` (after #204 merged; same rules, with a GitHub token):
+"**High risk: waits for your approval on `production`.** flag-default in
+`apps/data-publisher-worker/src/cost-guard/guard.ts` (#192)." The table under
+it lists #191–#204 with `low`, `flag-default, cost` or `cost` each. `bun scripts/release/promote.ts classify --head origin/main` printed
 this result (without a GitHub token it also listed `labels-unknown`, and
 "Would stop: the production environment could not be read"). The rules over-ask on purpose: 3 of the 4 waiting code PRs touch
 the owner boundary. The owner approves this batch once, on the GitHub
@@ -134,6 +138,11 @@ have failed both environments on the first run after 2026-11-20. A Prod
 | FC11 | Deploys stay out of the cron windows | platform limit | report section 2 step 9; PR #142 windows | FC1 |
 | FC12 | Keep Dev and Prod as two environments | owner decision | owner 2026-12-07 (design decision 1); report section 5 | — |
 | FC13 | A late approval never moves Prod backwards | hard limit | GitHub approvals wait up to 30 days | FC1 |
+| FC14 | The owner gets a chance to look at every Prod promotion before it deploys, also one that needs no approval; silence means go | quality (owner) | owner 2026-12-07 (feedback on PR #206, item 1) | FC1 |
+| FC15 | A high-risk promotion is obvious: the first line says which rule, PR and file, and the owner is notified | quality (owner) | owner 2026-12-07 (item 2) | — |
+| FC16 | Feature flags take part in the automation | quality (owner) | owner 2026-12-07 (item 3) | FC3, FC17 |
+| FC17 | A flag is a wrangler `var`, so it is part of the deployed version: turning it on or off is a deploy, and a Worker rollback restores the previous value. For Pages `vars` this is a hypothesis until the first rollback | platform fact | `apps/*/wrangler.*.jsonc` `vars`; Cloudflare Workers "Versions": a version holds code and configuration | FC16 |
+| FC18 | No new external service for notices (no Slack, no Notion) | owner rule | owner 2026-12-07 (item 2) | FC15 |
 
 Problem: promote every green `main` commit to Prod, verified by real runs and
 `/health`, with an owner wait only at the owner boundary, a rollback without a
@@ -174,9 +183,11 @@ Kept from PR #142: the deploy windows as a file checked against the crons
 
    The owner's wait is the GitHub `production` environment's required
    reviewer: such a promotion runs in `production`. Any other promotion runs
-   in `production-auto`, which has no reviewer. With the switch on
-   (Behavior 11), a promotion that needs the owner fails before it deploys
-   when `production` has no required reviewer. (FC3)
+   in `production-auto`, which has no reviewer but a wait timer (Behavior
+   12). A rule matches the range's diff or any single PR's own diff, so a
+   file one PR changed and a later PR changed back still asks. With the
+   switch on (Behavior 14), a promotion that needs the owner fails before it
+   deploys when `production` has no required reviewer. (FC3)
 3. **The restricted token.** The Worker secret `VERIFY_TRIGGER_TOKEN` opens
    only a real `POST /digest/run`. It does not open a dry run (a dry run
    returns raw model output), or any other route. A blank secret matches
@@ -232,7 +243,44 @@ Kept from PR #142: the deploy windows as a file checked against the crons
     with `--check` and fails when the oldest code commit not on Prod waited
     more than `PROD_DRIFT_MAX_DAYS` days (repository variable, default 3).
     (FC9)
-11. **The switch.** Nothing deploys to Prod automatically unless the
+12. **A look before every deploy, and a notice.** (FC14, FC15, FC18)
+    - `classify` writes the run summary the owner reads. Its first line is
+      either "**High risk: waits for your approval on `production`.**" with the
+      first matching rule, file and PR (for example "flag-default in
+      `apps/data-publisher-worker/src/cost-guard/guard.ts` (#192)"), or
+      "**Low risk: deploys after a 15-minute wait unless you cancel this run.**"
+      Then: each PR of the range with its own risk and on-demand run, why it
+      needs the owner, the checks after the deploy, the undo, and how to stop it.
+    - `production-auto` has a GitHub wait timer (recommended 15 minutes, OD5).
+      The deploy job waits that long before it starts. The owner vetoes by
+      **Cancel workflow** on the run. With no action, it deploys. A cancelled
+      promotion comes back with the next green `main` push; to stop it for
+      longer, label the PR `needs-owner` or turn the switch off.
+    - With the switch on, `classify` fails before anything deploys when
+      `production-auto` has no wait timer of at least one minute (PP4).
+    - Notice: with the switch on, `classify` comments once on each PR of the
+      range (marker `<!-- spec-031-promotion -->`): its risk, what happens next,
+      and the run link. GitHub notifies the PR's participants, the owner
+      included, by email and in the GitHub app. A high-risk promotion also
+      sends GitHub's own review request of the required reviewer. No other
+      service is written to.
+13. **Feature flags in the automation** (slice 2, `[pending]`). (FC16, FC17)
+    Flags stay wrangler `vars`. A flag value is part of the deployed version
+    (FC17), so the promotion already moves it. These rules decide who sets it:
+    - Dev: the feature PR may set its flag on in `wrangler.development.jsonc`
+      while Prod stays off. The flag is on in Dev after the Dev deploy, and
+      `verify-development` runs the flag's job when the job is in
+      `JOB_PATHS`. This amends "Separate merge from enable" for Dev only.
+    - Prod: a flag turns on only through `wrangler.production.jsonc` (rule
+      `prod-config`), so it always waits for the owner's one approval on
+      `production`. An enable PR that changes only Prod `vars` may merge
+      without the owner, because that approval is the owner's decision (OD7).
+    - Kill switch: a Prod enable is its own promotion (the range holds only
+      the `vars` change). A regressed check rolls the Worker back to the
+      previous version, which turns the flag off and changes no code. When the
+      range also holds code, the rollback turns both back.
+    - Low-risk flags on Prod without the owner: not in this spec (OD8).
+14. **The switch.** Nothing deploys to Prod automatically unless the
     repository variable `PROD_AUTO_DEPLOY` is `true`. With it unset, each
     green `main` push still runs `classify`, which writes what would happen
     to the run summary. A tag pushed by hand still deploys through `ci.yml`.
@@ -251,14 +299,20 @@ Kept from PR #142: the deploy windows as a file checked against the crons
 - PP11: Given the `/health` components before and after the deploy, when they are compared, then a part that turns `failed`/`unknown` or disappears is `regressed`; a part already bad, or a change to `warn`/`stale`, is not. Evidence: `prod-promotion.test.ts`.
 - PP13: Given tags up to `v0.3.9`, when a promotion passes, then the record tag is `v0.3.10` and its message is the evidence line. Evidence: `prod-promotion.test.ts`.
 - PP14: Given the real commit times of `v0.3.9..b465df9`, when the drift is computed on 2026-12-07 06:56 UTC, then it is 4 commits, 31.73 days, over the limit 3; lead time per tag is tag time minus commit time. Evidence: `prod-promotion.test.ts`.
+- PP21: Given a range's PRs and their own classification, when `classify` writes the summary, then a high-risk first line names the first rule, file and PR, and a low-risk first line names the wait and the cancel; each PR row shows its risk and on-demand run; each PR gets one comment with the marker, never a second; only `classify` may comment. Evidence: `prod-promotion.test.ts`.
 - PP15: Given the workflow files, when the test parses them, then only the `promote` job deploys Prod automatically and only when `vars.PROD_AUTO_DEPLOY == 'true'`; it runs in `production` exactly when the owner is needed; the promotion never cancels in progress and shares the `pages-production` lock with the tag deploy; no workflow reads `secrets.MANUAL_TRIGGER_TOKEN`; the drift check is scheduled. Evidence: `prod-promotion.test.ts`.
 
 ### Failure and retry
-- PP4: Given a promotion that needs the owner, when the `production` environment has no required reviewer, or cannot be read, then the guard fails closed; a promotion that does not need the owner is not blocked by it. Evidence: `prod-promotion.test.ts`.
+- PP4: Given the switch on, when a promotion needs the owner and `production` has no required reviewer, or any other promotion and `production-auto` has no wait timer of at least one minute, or the environment cannot be read, then `classify` fails before anything deploys. Evidence: `prod-promotion.test.ts`.
 - PP6: Given a candidate not on `main`, equal to the newest tag, or behind a tag pushed after it, when the order is checked, then the promotion stops without deploying; the newest tag is chosen by version. Evidence: `prod-promotion.test.ts`.
 - PP10: Given a Worker that refuses or never finishes the on-demand run, when the verification runs, then exactly one request is sent; it waits for a quiet window or `retryAfter`; each refusal and a 150-minute timeout end `undetermined`, never `pass`, except a digest that is off. Evidence: `prod-promotion.test.ts`.
 - PP12: Given the snapshot of the live versions, when a rollback runs, then each part whose live version differs from the snapshot (or cannot be read) returns to it, and a part still on it is left alone; the workflow rolls back only after a failed deploy step or a `regressed` verdict and tags only after `pass`. Evidence: `prod-promotion.test.ts`.
 - PP16: [deploy] Given the switch on, when a promotion's Prod verification is red, then the run is red, the summary names the failed check, and for `regressed` the Rollback step lists both parts as rolled back or already on the snapshot version. Evidence: the run's summary at the first occurrence (no drill exists; see OD4).
+
+### Feature flags (slice 2)
+- PP22: [pending] Given a feature PR that sets its flag on in `wrangler.development.jsonc` and off in Prod, when it merges, then `verify-development` runs the flag's job on Dev and the Prod promotion classifies the range inside the boundary.
+- PP23: [pending] Given a range that changes only `vars` in `wrangler.production.jsonc`, when `classify` runs, then the summary's first line reads "flag enable" with each flag's old and new value, and the promotion waits on `production`.
+- PP24: [pending] Given a flag-only promotion whose Prod check regresses, when the rollback runs, then the Worker returns to the previous version and `/health` shows the flag's job off again.
 
 ### Budget
 - PP17: [measure] Neurons a day per environment: 1 verify run + 1 scheduled run ≤ 2 × 1,705 (cold) = 3,410, under the digest's 5,000 cap, so the scheduled run is never `limited` by a verification. The account's worst case does not move: the digest caps (5,000 per environment) and the embedding cap (2,500) already bound it, and a verification spends inside the digest cap. The added spend is at most 1,705 neurons per environment on a day a digest change lands. If the account is already past its 10,000 free neurons that day, that costs 2 × 1,705 × $0.011 / 1,000 = $0.04; every day of a month: $1.16. Command: `bun run verify:health --target dev` → `digest.today.estimatedNeurons` the day after a verification.
@@ -336,6 +390,23 @@ the rollback uses the same token.
 - OD3: Agree that a red Prod verification rolls back Pages and the Worker
   without the owner (data stays manual). Recommendation: yes; it returns to the
   versions the owner already accepted.
+- OD5: The look-before-deploy wait on `production-auto`. Recommendation: 15
+  minutes. Every low-risk promotion is that much later, small next to the 6–8
+  minutes of CI and the 18.5 hours of today.
+- OD6: The notice. Recommendation: one comment per PR of the range from
+  `classify` (GitHub emails the participants), plus GitHub's own review
+  request for a high-risk promotion. No other service. Alternative: no
+  comment, only the run summary; then the owner must watch the Actions tab.
+- OD7: Flags (Behavior 13). Recommendation: accept the rules and build them in
+  slice 2: Dev on in the feature PR; Prod on only through
+  `wrangler.production.jsonc` and the `production` approval; an enable PR
+  that changes only Prod `vars` merges without the owner, because its deploy
+  still waits for the owner's one approval.
+- OD8: Low-risk flags on Prod without the owner. Recommendation: no, not now.
+  It conflicts with PR #202's CB6 ("changing Prod behavior needs the
+  owner"): turning on a flag changes Prod behavior by definition, and no
+  machine rule tells a low-risk flag from another yet. Revisit after some
+  months of OD7, with the list of flags that were turned on without incident.
 - OD4: Accept that the rollback commands have never run in this repository
   (`wrangler rollback`, the Pages rollback API). Their first run would be
   during a real failure. If one fails, the summary prints the by-hand step.
@@ -357,7 +428,8 @@ Each step is the owner's. Nothing below runs at merge.
 2. GitHub → Settings → Environments → `production`: add yourself as required
    reviewer; deployment branches: `main` and tags `v*`. From then on a tag
    pushed by hand also waits for your approval. Create
-   `production-auto` (New environment) with deployment branch `main` only. Optional: limit
+   `production-auto` (New environment) with deployment branch `main` only
+   and a wait timer of 15 minutes (OD5); no reviewer. Optional: limit
    `development` to `main`.
 3. Create two random tokens (do not reuse `MANUAL_TRIGGER_TOKEN`) and put them:
    - `cd apps/data-publisher-worker && bunx wrangler secret put VERIFY_TRIGGER_TOKEN -c wrangler.development.jsonc` (Dev token);

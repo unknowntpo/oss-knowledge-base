@@ -271,8 +271,16 @@ With it `true`, the `promote` job deploys the CI run's artifact and the Worker,
 verifies Prod, and pushes the next patch tag with one evidence line as its
 message. A change at the owner boundary (Spec 031 Behavior 2) waits for the
 required reviewer on the `production` environment. Others run in
-`production-auto` without a wait. Approve in the GitHub run page or the GitHub
-mobile app.
+`production-auto`, whose wait timer (15 minutes) gives the owner a look
+first. Approve in the GitHub run page or the GitHub mobile app.
+
+The summary of `Classify the Prod promotion` is the page to read. Its first
+line says "High risk" with the rule, file and PR that made it so, or "Low risk"
+with the wait. A table lists each PR with its risk. With the switch on,
+`classify` also comments once on each PR of the range with a link to the run,
+so GitHub notifies you. To veto a low-risk promotion, open the run and press
+**Cancel workflow** before the wait ends. It comes back with the next green
+`main` push: label the PR `needs-owner` or turn the switch off to keep it out.
 
 Turn it off: `gh variable set PROD_AUTO_DEPLOY --body false`. The tag command
 below still works and is the fallback.

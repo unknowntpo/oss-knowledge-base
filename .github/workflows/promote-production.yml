@@ -37,7 +37,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: read
+      # Behavior 12: one comment per PR of the range, only while PROD_AUTO_DEPLOY is true.
+      pull-requests: write
+      issues: write
     outputs:
       deploy: ${{ steps.classify.outputs.deploy }}
       needs_owner: ${{ steps.classify.outputs.needs_owner }}

@@ -98,18 +98,70 @@ export function ordering(input: { readonly headIsOnMain: boolean; readonly tagIs
 }
 
 /**
- * Behavior 2 (PP4): with the switch on, a deploy that needs the owner may start only when the `production` environment
- * really makes it wait (a required-reviewers rule with at least one reviewer). `environment` is the body of
- * `GET /repos/{repo}/environments/production`, or null when it could not be read. Fails closed.
+ * Behaviors 2 and 12 (PP4): with the switch on, a promotion starts only when its environment really makes it wait. An
+ * owner-boundary promotion needs `production` to require a reviewer; any other needs `production-auto` to have a wait
+ * timer of at least one minute (the owner's look before the deploy). Each environment is the body of
+ * `GET /repos/{repo}/environments/{name}`, or null when it could not be read. Fails closed.
  */
-export function approvalGuard(needsOwner: boolean, environment: unknown): { readonly ok: boolean; readonly reason: string } {
-  if (!needsOwner) return { ok: true, reason: "the owner is not needed" };
-  const rules = record(environment).protection_rules;
-  if (!Array.isArray(rules)) return { ok: false, reason: "the production environment could not be read; an owner-boundary deploy would not wait for approval" };
-  const reviewers = rules.map(record).find((rule) => rule.type === "required_reviewers")?.reviewers;
-  return Array.isArray(reviewers) && reviewers.length > 0
-    ? { ok: true, reason: `the production environment requires ${reviewers.length} reviewer(s)` }
-    : { ok: false, reason: "the production environment has no required reviewer; an owner-boundary deploy would not wait for approval" };
+export function environmentGuard(needsOwner: boolean, environments: { readonly production: unknown; readonly productionAuto: unknown }): { readonly ok: boolean; readonly reason: string } {
+  const name = needsOwner ? "production" : "production-auto";
+  const rules = record(needsOwner ? environments.production : environments.productionAuto).protection_rules;
+  if (!Array.isArray(rules)) return { ok: false, reason: `the ${name} environment could not be read; the deploy would not wait` };
+  const rule = (type: string) => rules.map(record).find((entry) => entry.type === type);
+  if (needsOwner) {
+    const reviewers = rule("required_reviewers")?.reviewers;
+    return Array.isArray(reviewers) && reviewers.length > 0
+      ? { ok: true, reason: `the production environment requires ${reviewers.length} reviewer(s)` }
+      : { ok: false, reason: "the production environment has no required reviewer; an owner-boundary deploy would not wait for approval" };
+  }
+  const minutes = rule("wait_timer")?.wait_timer;
+  return typeof minutes === "number" && minutes >= 1
+    ? { ok: true, reason: `the production-auto environment waits ${minutes} min` }
+    : { ok: false, reason: "the production-auto environment has no wait timer; the owner would get no time to look before the deploy" };
+}
+
+// --- The summary the owner reads (Behavior 12) ---------------------------------------------------
+
+/** One PR (or commit without a PR) of the range, with its own classification. */
+export interface PrRow { readonly number: number | null; readonly title: string; readonly sha: string; readonly reasons: readonly string[]; readonly jobs: readonly string[] }
+
+export const PROMOTION_MARKER = "<!-- spec-031-promotion -->";
+
+const prName = (row: PrRow) => (row.number === null ? `\`${row.sha.slice(0, 7)}\`` : `#${row.number}`);
+
+/**
+ * PP21: the run summary. Its first line says whether the owner must approve and, if so, the first rule, PR and file
+ * that made it high risk; then the PRs with their risk, the checks that will run, and how it is undone.
+ */
+export function promotionSummary(input: {
+  readonly head: string; readonly base: string; readonly needsOwner: boolean; readonly rangeReasons: readonly string[]; readonly prs: readonly PrRow[];
+  readonly jobs: readonly string[]; readonly waitMinutes: number | null;
+}): string {
+  const first = input.prs.find((row) => row.reasons.length > 0);
+  const why = first !== undefined ? `${first.reasons[0]!.replace(/: /u, " in ")} (${prName(first)})` : input.rangeReasons[0] ?? "a rule of the whole range";
+  const headline = input.needsOwner
+    ? `**High risk: waits for your approval on \`production\`.** ${why}.`
+    : `**Low risk: deploys ${input.waitMinutes === null ? "after the production-auto wait" : `after a ${input.waitMinutes}-minute wait`} unless you cancel this run.**`;
+  const rows = input.prs.map((row) => `| ${prName(row)} | ${row.title.replaceAll("|", "\\|")} | ${row.reasons.length === 0 ? "low" : row.reasons.map((reason) => reason.split(":")[0]).join(", ")} | ${row.jobs.length === 0 ? "—" : row.jobs.join(", ")} |`);
+  return [
+    headline,
+    `Prod promotion of \`${input.head.slice(0, 7)}\` after \`${input.base}\`.`,
+    ["| PR | Title | Risk | On-demand run |", "| --- | --- | --- | --- |", ...rows].join("\n"),
+    input.needsOwner ? `Why it needs you:\n${input.rangeReasons.map((reason) => `- ${reason}`).join("\n")}` : "",
+    `Checks after the deploy: \`/health\` components against a snapshot, \`/\` and \`/api/feed\`${input.jobs.includes("digest") ? ", one Prod digest run (translated, zh-Hant has Han characters)" : ""}.`,
+    "Undo: a failed deploy or a regressed check returns Pages and the Worker to the versions live now (a flag set in `wrangler.production.jsonc` returns with the Worker version). Data is not rolled back.",
+    input.needsOwner ? "To stop it: Reject in the deployment review, or let the approval expire." : "To stop it: Cancel workflow on this run before the wait ends. To stop later promotions too: label the PR `needs-owner`, or set `PROD_AUTO_DEPLOY` to `false`.",
+  ].filter((part) => part !== "").join("\n\n");
+}
+
+/** PP21: the comment on each PR of the range (GitHub notifies its participants). Null when the PR already has one. */
+export function promotionComment(input: { readonly row: PrRow; readonly existing: readonly string[]; readonly runUrl: string; readonly needsOwner: boolean; readonly waitMinutes: number | null }): string | null {
+  if (input.existing.some((body) => body.includes(PROMOTION_MARKER))) return null;
+  const risk = input.row.reasons.length === 0 ? "low risk" : `high risk: ${input.row.reasons.map((reason) => reason.split(":")[0]).join(", ")}`;
+  const next = input.needsOwner
+    ? "It waits for the owner's approval on the `production` environment."
+    : `It deploys ${input.waitMinutes === null ? "after the production-auto wait" : `in about ${input.waitMinutes} minutes`} unless the run is cancelled.`;
+  return `${PROMOTION_MARKER}\nThis PR is in a Prod promotion (${risk}). ${next} Summary and controls: ${input.runUrl}`;
 }
 
 // --- Windows -----------------------------------------------------------------------------------

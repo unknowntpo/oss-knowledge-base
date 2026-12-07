@@ -18,8 +18,8 @@ import { promisify } from "node:util";
 import { getWithAccess, readAccessHeaders } from "../verify/access";
 import { targets } from "../verify/args";
 import {
-  affectedJobs, approvalGuard, classify, componentsOf, evidenceLine, findingsTable, JOB_PATHS, judgeBeforeAfter, judgeComponents, newestTag, nextPatchTag, ordering,
-  parseNameStatus, rollbackTargets, verifyDigestRun, windowEnd, worst, type Change, type Component, type Finding, type Window,
+  affectedJobs, classify, componentsOf, evidenceLine, findingsTable, JOB_PATHS, judgeBeforeAfter, judgeComponents, newestTag, nextPatchTag, ordering,
+  environmentGuard, parseNameStatus, promotionComment, promotionSummary, rollbackTargets, type PrRow, verifyDigestRun, windowEnd, worst, type Change, type Component, type Finding, type Window,
 } from "./promotion";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -75,20 +75,34 @@ async function baseTag(): Promise<string> {
 }
 const changesIn = async (range: string): Promise<Change[]> => parseNameStatus(await git("diff", "--name-status", "--no-renames", range));
 
-/** The labels of every PR whose commits are in the range, or null when they cannot be read (which asks the owner). */
-async function rangeLabels(range: string): Promise<string[] | null> {
+const github = async (path: string, init: RequestInit = {}): Promise<Response | null> => {
   const token = process.env.GITHUB_TOKEN ?? "";
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   if (token === "" || repository === "") return null;
-  const commits = (await git("rev-list", "--first-parent", range)).split("\n").filter((line) => line !== "");
-  if (commits.length > 200) return null;
-  const labels = new Set<string>();
-  for (const sha of commits) {
-    const response = await fetch(`https://api.github.com/repos/${repository}/commits/${sha}/pulls`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" } });
-    if (!response.ok) return null;
-    for (const pull of (await response.json()) as { labels?: { name?: string }[] }[]) for (const label of pull.labels ?? []) if (label.name) labels.add(label.name);
+  return fetch(`https://api.github.com/repos/${repository}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", ...init.headers } });
+};
+
+interface RangePr { readonly row: PrRow; readonly labels: readonly string[] }
+
+/**
+ * Each first-parent commit of the range (a squash-merged PR) with its PR, labels and own classification. `labels` of
+ * the whole range is null when any PR could not be read, which asks the owner.
+ */
+async function rangePulls(range: string): Promise<{ prs: RangePr[]; labels: string[] | null }> {
+  const commits = (await git("rev-list", "--reverse", "--first-parent", range)).split("\n").filter((line) => line !== "");
+  let readable = commits.length <= 200;
+  const prs: RangePr[] = [];
+  for (const sha of commits.slice(0, 200)) {
+    const response = await github(`/commits/${sha}/pulls`);
+    if (response === null || !response.ok) readable = false;
+    const pull = response?.ok ? ((await response.json()) as { number?: number; title?: string; labels?: { name?: string }[] }[])[0] : undefined;
+    const labels = (pull?.labels ?? []).flatMap((label) => (label.name ? [label.name] : []));
+    const changes = await changesIn(`${sha}^..${sha}`);
+    const own = classify(changes, labels);
+    const title = pull?.title ?? (await git("log", "-1", "--format=%s", sha)).trim();
+    prs.push({ row: { number: pull?.number ?? null, title, sha, reasons: own.deploy ? own.reasons : [], jobs: affectedJobs(changes) }, labels });
   }
-  return [...labels];
+  return { prs, labels: readable ? [...new Set(prs.flatMap((pr) => pr.labels))] : null };
 }
 
 /** Behavior 5: whether `head` still moves Prod forward from the newest tag (re-read: an approval can come late). */
@@ -101,13 +115,24 @@ async function order(head: string, base: string) {
   });
 }
 
-/** The `production` environment as GitHub reports it, or null when it cannot be read. */
-async function productionEnvironment(): Promise<unknown> {
-  const token = process.env.GITHUB_TOKEN ?? "";
-  const repository = process.env.GITHUB_REPOSITORY ?? "";
-  if (token === "" || repository === "") return null;
-  const response = await fetch(`https://api.github.com/repos/${repository}/environments/production`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" } });
-  return response.ok ? response.json() : null;
+/** An environment as GitHub reports it, or null when it cannot be read. */
+async function environment(name: string): Promise<unknown> {
+  const response = await github(`/environments/${name}`);
+  return response?.ok ? response.json() : null;
+}
+
+/** Behavior 12: one comment per PR of the range, once; a failure to comment never stops the promotion. */
+async function commentOnPrs(prs: readonly RangePr[], needsOwner: boolean, waitMinutes: number | null): Promise<void> {
+  const runUrl = `${process.env.GITHUB_SERVER_URL ?? "https://github.com"}/${process.env.GITHUB_REPOSITORY ?? ""}/actions/runs/${process.env.GITHUB_RUN_ID ?? ""}`;
+  for (const { row } of prs) {
+    if (row.number === null) continue;
+    const existing = await github(`/issues/${row.number}/comments?per_page=100`);
+    const bodies = existing?.ok ? ((await existing.json()) as { body?: string }[]).map((comment) => comment.body ?? "") : [];
+    const body = promotionComment({ row, existing: bodies, runUrl, needsOwner, waitMinutes });
+    if (body === null) continue;
+    const posted = await github(`/issues/${row.number}/comments`, { method: "POST", body: JSON.stringify({ body }), headers: { "content-type": "application/json" } });
+    if (!posted?.ok) console.log(`::warning::could not comment on #${row.number} (${posted?.status ?? "no token"})`);
+  }
 }
 
 async function commandClassify(): Promise<void> {
@@ -116,22 +141,29 @@ async function commandClassify(): Promise<void> {
   const base = await baseTag();
   const order_ = await order(head, base);
   const changes = order_.proceed ? await changesIn(`${base}..${head}`) : [];
-  const result = classify(changes, order_.proceed ? await rangeLabels(`${base}..${head}`) : []);
+  const pulls = order_.proceed ? await rangePulls(`${base}..${head}`) : { prs: [], labels: [] };
+  const result = classify(changes, pulls.labels);
+  // Over-ask: a rule that matches one PR's own diff counts even when a later PR undid that file.
+  const prReasons = pulls.prs.flatMap((pr) => pr.row.reasons.map((reason) => `${reason} (${pr.row.number === null ? pr.row.sha.slice(0, 7) : `#${pr.row.number}`})`));
+  const reasons = [...result.reasons, ...prReasons.filter((reason) => !result.reasons.some((own) => reason.startsWith(own.split(":")[0]!)))];
   const deploy = order_.proceed && result.deploy;
-  const needsOwner = deploy && result.needsOwner;
+  const needsOwner = deploy && reasons.length > 0;
   const on = process.env.PROD_AUTO_DEPLOY === "true";
-  const guard = approvalGuard(needsOwner, needsOwner ? await productionEnvironment() : null);
-  await output({ deploy: String(deploy), needs_owner: String(needsOwner), base, jobs: affectedJobs(changes).join(","), next_tag: nextPatchTag(await tags()) });
+  const environments = deploy ? { production: await environment("production"), productionAuto: await environment("production-auto") } : { production: null, productionAuto: null };
+  const guard = deploy ? environmentGuard(needsOwner, environments) : { ok: true, reason: "" };
+  const timer = (environments.productionAuto as { protection_rules?: { type?: string; wait_timer?: number }[] } | null)?.protection_rules?.find((rule) => rule.type === "wait_timer")?.wait_timer;
+  const waitMinutes = typeof timer === "number" ? timer : null;
+  const jobs = affectedJobs(changes);
+  await output({ deploy: String(deploy), needs_owner: String(needsOwner), base, jobs: jobs.join(","), next_tag: nextPatchTag(await tags()) });
   await summary([
-    `### Prod promotion of \`${head.slice(0, 7)}\` (after \`${base}\`)`,
-    !order_.proceed ? `Nothing to promote: ${order_.reason}.`
-      : !result.deploy ? "Nothing to promote: the range changes no code path."
-        : needsOwner ? `**Needs the owner.** The deploy waits for approval on the \`production\` environment.\n\n${result.reasons.map((reason) => `- ${reason}`).join("\n")}`
-          : "Promotes without the owner: no owner-boundary rule matches.",
+    !order_.proceed ? `### Nothing to promote\n${order_.reason}.`
+      : !deploy ? `### Nothing to promote\nThe range \`${base}..${head.slice(0, 7)}\` changes no code path.`
+        : promotionSummary({ head, base, needsOwner, rangeReasons: reasons, prs: pulls.prs.map((pr) => pr.row), jobs, waitMinutes }),
     guard.ok ? "" : `**${on ? "Stopped" : "Would stop"}:** ${guard.reason}.`,
     on ? "" : "_`PROD_AUTO_DEPLOY` is not `true`: this is a report only; nothing deploys._",
   ].filter((line) => line !== "").join("\n\n"));
-  if (on && !guard.ok) throw new Error(`${guard.reason}. Add a required reviewer to the production environment (docs/operations/release.md, "Automatic promotion").`);
+  if (on && !guard.ok) throw new Error(`${guard.reason}. Set up the environment (docs/operations/release.md, "Automatic promotion").`);
+  if (on && deploy) await commentOnPrs(pulls.prs, needsOwner, waitMinutes);
 }
 
 const getJson = async (url: string): Promise<unknown> => {

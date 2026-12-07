@@ -2,7 +2,7 @@
 // workflows that run them (.github/workflows/promote-production.yml, ci.yml). No network, no git.
 import { describe, expect, test } from "bun:test";
 import {
-  affectedJobs, approvalGuard, classify, cronMinuteOfDay, drift, evidenceLine, judgeBeforeAfter, judgeComponents, judgeDigest, leadTimeRows,
+  affectedJobs, classify, environmentGuard, promotionComment, promotionSummary, PROMOTION_MARKER, cronMinuteOfDay, drift, evidenceLine, judgeBeforeAfter, judgeComponents, judgeDigest, leadTimeRows,
   newestTag, nextPatchTag, ordering, OWNER_RULES, parseNameStatus, rollbackTargets, uncoveredCrons, verifyDigestRun, windowEnd, worst,
   type Finding, type JobVerifyDeps, type Window,
 } from "../release/promotion";
@@ -37,17 +37,21 @@ describe("Spec 031 classification", () => {
   });
 });
 
-describe("Spec 031 approval guard", () => {
+describe("Spec 031 environment guard", () => {
   const reviewers = { protection_rules: [{ type: "wait_timer", wait_timer: 0 }, { type: "required_reviewers", reviewers: [{ type: "User", reviewer: { login: "owner" } }] }] };
+  const timer = (minutes: number) => ({ protection_rules: [{ type: "wait_timer", wait_timer: minutes }, { type: "branch_policy" }] });
   test("PP4: a deploy that needs the owner starts only when production requires a reviewer; it fails closed", () => {
-    expect(approvalGuard(true, reviewers).ok).toBe(true);
-    expect(approvalGuard(true, { protection_rules: [] }).ok).toBe(false);
-    expect(approvalGuard(true, { protection_rules: [{ type: "required_reviewers", reviewers: [] }] }).ok).toBe(false);
-    expect(approvalGuard(true, { protection_rules: [{ type: "branch_policy" }] }).ok).toBe(false);
-    expect(approvalGuard(true, null).ok).toBe(false);
-    expect(approvalGuard(true, { message: "Not Found" }).ok).toBe(false);
-    // Positive control: a deploy inside the boundary does not need the environment at all.
-    expect(approvalGuard(false, null).ok).toBe(true);
+    expect(environmentGuard(true, { production: reviewers, productionAuto: null }).ok).toBe(true);
+    for (const production of [{ protection_rules: [] }, { protection_rules: [{ type: "required_reviewers", reviewers: [] }] }, { protection_rules: [{ type: "branch_policy" }] }, null, { message: "Not Found" }]) {
+      expect(environmentGuard(true, { production, productionAuto: timer(15) }).ok).toBe(false);
+    }
+  });
+
+  test("PP4: any other deploy starts only when production-auto has a wait timer, so the owner can look first; it fails closed", () => {
+    expect(environmentGuard(false, { production: null, productionAuto: timer(15) })).toEqual({ ok: true, reason: "the production-auto environment waits 15 min" });
+    for (const productionAuto of [timer(0), { protection_rules: [] }, null, { message: "Not Found" }]) {
+      expect(environmentGuard(false, { production: reviewers, productionAuto }).ok).toBe(false);
+    }
   });
 });
 
@@ -237,6 +241,40 @@ describe("Spec 031 rollback", () => {
   });
 });
 
+describe("Spec 031 summary and notice", () => {
+  // Real: the PRs of v0.3.9..b465df9, classified by their own diffs.
+  const prs = [
+    { number: 191, title: "docs: record v0.3.9 and cost guard monitor on Prod", sha: "fd81621", reasons: [], jobs: [] },
+    { number: 192, title: "Cost guard: judge the month's overage against a $5 budget", sha: "a419745", reasons: ["flag-default: apps/data-publisher-worker/src/cost-guard/guard.ts", "cost: apps/data-publisher-worker/src/cost-guard/evaluate.ts"], jobs: [] },
+    { number: 193, title: "Spec 027: /health alarmAt | stale alarms", sha: "49b540d", reasons: [], jobs: [] },
+    { number: 203, title: "Digest: replace the stopped translator model", sha: "b465df9", reasons: ["cost: packages/reference-pipeline/src/digest/estimate.ts"], jobs: ["digest"] },
+  ];
+  const high = { head: "b465df9a00", base: "v0.3.9", needsOwner: true, rangeReasons: ["flag-default: apps/data-publisher-worker/src/cost-guard/guard.ts", "cost: apps/data-publisher-worker/src/cost-guard/evaluate.ts"], prs, jobs: ["digest"], waitMinutes: 15 };
+  test("PP21: a high-risk summary says so on its first line, with the rule, the file and the PR", () => {
+    const text = promotionSummary(high);
+    expect(text.split("\n")[0]).toBe("**High risk: waits for your approval on `production`.** flag-default in apps/data-publisher-worker/src/cost-guard/guard.ts (#192).");
+    expect(text).toContain("| #192 | Cost guard: judge the month's overage against a $5 budget | flag-default, cost | — |");
+    expect(text).toContain("| #193 | Spec 027: /health alarmAt \\| stale alarms | low | — |");
+    expect(text).toContain("| #203 | Digest: replace the stopped translator model | cost | digest |");
+    expect(text).toContain("one Prod digest run");
+    expect(text).toContain("Reject in the deployment review");
+  });
+
+  test("PP21: a low-risk summary says how long it waits and how to cancel it; no digest run when the digest is not affected", () => {
+    const text = promotionSummary({ ...high, needsOwner: false, rangeReasons: [], prs: [prs[2]!], jobs: [] });
+    expect(text.split("\n")[0]).toBe("**Low risk: deploys after a 15-minute wait unless you cancel this run.**");
+    expect(text).toContain("Cancel workflow on this run");
+    expect(text).not.toContain("digest run");
+  });
+
+  test("PP21: each PR of the range gets one comment naming its risk and the run; never a second one", () => {
+    const body = promotionComment({ row: prs[1]!, existing: ["LGTM"], runUrl: "https://github.com/o/r/actions/runs/1", needsOwner: true, waitMinutes: 15 });
+    expect(body).toBe(`${PROMOTION_MARKER}\nThis PR is in a Prod promotion (high risk: flag-default, cost). It waits for the owner's approval on the \`production\` environment. Summary and controls: https://github.com/o/r/actions/runs/1`);
+    expect(promotionComment({ row: prs[2]!, existing: [], runUrl: "u", needsOwner: false, waitMinutes: 15 })).toContain("(low risk). It deploys in about 15 minutes unless the run is cancelled.");
+    expect(promotionComment({ row: prs[1]!, existing: [body!], runUrl: "u", needsOwner: true, waitMinutes: 15 })).toBeNull();
+  });
+});
+
 describe("Spec 031 record and drift", () => {
   test("PP13: the record tag is the next patch version, and its message is the one evidence line", () => {
     expect(nextPatchTag(["v0.3.8", "v0.3.9", "v0.2.0"])).toBe("v0.3.10");
@@ -331,5 +369,11 @@ describe("Spec 031 workflows", () => {
     const steps = JSON.stringify(promote.jobs.drift!.steps);
     expect(steps).toContain("scripts/release/lead-time.ts --check");
     expect(steps).toContain("vars.PROD_DRIFT_MAX_DAYS || 3");
+  });
+
+  test("PP21: only the classify job may comment on PRs, and it can read both environments", async () => {
+    const promote = await workflow("promote-production.yml");
+    expect(promote.jobs.classify!.permissions).toEqual({ contents: "read", "pull-requests": "write", issues: "write" });
+    expect(promote.jobs.promote!.permissions).toEqual({ contents: "write", actions: "read" });
   });
 });
