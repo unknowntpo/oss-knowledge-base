@@ -1326,7 +1326,37 @@ the two `viewer/` items below.
 - **Layer:** test (SM4 and DOC20 rows for an any-of node).
 - **Source:** merge of #181 and #182, 2026-10-28.
 
-### G106. The vision-first workflow rules have no gate
+### G106. Digest translation: "threads" becomes 執行緒; the gates were not rerun on the new translator
+- **Where:** `packages/reference-pipeline/src/digest/profiles.ts` (the Kafka
+  glossary) and `TRANSLATE_PROMPT` in
+  `packages/reference-pipeline/src/digest/prompts.ts`.
+- **Why:** in the 2026-12-07 translator trial (Spec 014, "Translator model
+  replacement") all three models translated "(multiple threads,
+  discussing)" as 多個執行緒, the CPU thread, where the source means mail
+  threads (討論串). The glossary has no entry for it. D34 and D102 were not
+  rerun on `@cf/google/gemma-4-26b-a4b-it` output, and the 60-item batch was
+  not measured (the trial's largest call had 18 items).
+- **Fix:** add the term to the glossary with a `glossaryViolations` row
+  (a glossary revision invalidates cached translations), then rerun
+  `digest -- eval` on a labeled Dev week.
+- **Layer:** test (a D107 row), then measurement.
+- **Source:** translator trial, 2026-12-07.
+
+### G107. SRE agent: the Workers AI price table and tests still name qwen3
+- **Where:** `packages/sre-agent/src/state.ts` (price row),
+  `packages/sre-agent/scripts/eval/providers.ts` (`CANDIDATES`),
+  `apps/data-publisher-worker/test/sre-agent-worker.test.ts`,
+  `sre-drill-worker.test.ts` and `sre-agent-worker.cases.ts` (SRE57).
+- **Why:** Cloudflare stopped serving `@cf/qwen/qwen3-30b-a3b-fp8` on
+  2026-11-20 (error 5028). The agent runs on Anthropic Haiku since
+  2026-11-12 (SRE109–SRE112), so nothing fails today, but the Workers AI
+  provider path would fail with that model.
+- **Fix:** pick a served model for the Workers AI provider or delete that
+  provider path, and update the price row and the tests.
+- **Layer:** test.
+- **Source:** Spec 014 amendment, 2026-12-07.
+
+### G108. The vision-first workflow rules have no gate
 - **Where:** `docs/process/workflow.md` (Vision, Exploration, Spec
   acceptance, Discovery loop, Process self-improvement);
   `scripts/check-spec-traceability.ts`.
@@ -1347,7 +1377,7 @@ the two `viewer/` items below.
 - **Layer:** static check.
 - **Source:** workflow revision, 2026-12-07 (`docs/process/pilot-002.md`).
 
-### G107. Three standing Forces have no executable check
+### G109. Three standing Forces have no executable check
 - **Where:** `docs/product/vision.md` (Standing Forces: VF2, VF3, VF4).
 - **Why:** the weekly scan must report each `VF` as `holds` or `broken`
   (workflow, Discovery loop). VF2 (nothing public without approval) has no

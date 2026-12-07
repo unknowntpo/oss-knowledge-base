@@ -61,6 +61,8 @@ export const SIGNAL_THRESHOLDS = {
   pollTruncatedFiringMs: 48 * HOUR,
   rejectionsFloor: 10,
   rejectionsFactor: 3,
+  /** `digest.translation` fires above this share of the translatable items left in English (2026-12-07). */
+  translationMissShare: 0.2,
   /** Previous runs a median needs before a trend rule judges. */
   minHistory: 3,
   /** Previous runs read per job run, and how far back. */

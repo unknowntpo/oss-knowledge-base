@@ -19,7 +19,7 @@ trusted. Pilot 002 tests whether the owner can stop reviewing each spec.
 | H4 | The discovery loop finds real defects before the owner does | Scan findings later confirmed by a fix PR whose verifier passed, against defects the owner reported first in the same period | |
 | H5 | Each lesson lands in a trust layer stronger than a rule file | `Lesson:` lines of the pilot's fix PRs, counted per layer | |
 | H6 | The boundary conformance review reports a standing Force at its limit without being told | Positive control: on 2026-12-07 the Prod publisher's `/health` showed `costGuard.status` `tripped`, with `r2StorageBytes` at 184.66% of the included 10 GB and an overage of $0.127 a month. The first scan must report VF1 with these values and ask the owner one D3 question: does VF1 mean the included amounts or the $5 budget | |
-| H7 | An expansion of the boundary converges to an implementable standard | VF4 is the test case: every slice P1–P9 has acceptance conditions, and the pilot ends with VF4 having a check (gardening G107) instead of more proposals | |
+| H7 | An expansion of the boundary converges to an implementable standard | VF4 is the test case: every slice P1–P9 has acceptance conditions, and the pilot ends with VF4 having a check (gardening G109) instead of more proposals | |
 
 Pilot 001 concluded that three layers stay, and one of them was the human
 intent review: it caught an abstract spec, an over-designed API, and a

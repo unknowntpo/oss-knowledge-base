@@ -84,14 +84,33 @@ interface TimedRecord {
   readonly r2?: { readonly classA: number; readonly classB: number } | undefined;
 }
 
+/**
+ * The Workers AI error code most of a run's failed model calls carry; a tie goes to the smaller
+ * code, and 0 means no failed call had one. One slot holds one code, so a second code of the same
+ * run is not recorded (Spec 028 Behavior 20).
+ */
+function dominantErrorCode(errors: readonly { readonly code?: unknown }[] | undefined): number {
+  const counts = new Map<number, number>();
+  for (const error of errors ?? []) {
+    if (typeof error.code === "number" && Number.isFinite(error.code) && error.code > 0) counts.set(error.code, (counts.get(error.code) ?? 0) + 1);
+  }
+  return [...counts].sort(([codeA, a], [codeB, b]) => b - a || codeA - codeB)[0]?.[0] ?? 0;
+}
+
 export function digestSignalRun(
-  result: TimedRecord & { readonly candidates: number; readonly rejections: Readonly<Record<string, unknown>> },
+  result: TimedRecord & {
+    readonly candidates: number;
+    readonly rejections: Readonly<Record<string, unknown>>;
+    readonly notTranslated?: number;
+    readonly translatable?: number;
+    readonly modelErrors?: readonly { readonly code?: unknown }[];
+  },
   context: { readonly runId: string; readonly sourceRunId: string },
 ): SignalRun {
   return {
     job: "digest", runId: context.runId, status: result.ok ? "ok" : "failed", ok: result.ok, sourceRunId: context.sourceRunId,
     durationMs: num(result.durationMs), completedAtMs: Date.parse(result.completedAt), r2: r2Of("digest", result.r2),
-    counters: [num(result.candidates), sum(result.rejections)],
+    counters: [num(result.candidates), sum(result.rejections), num(result.notTranslated), num(result.translatable), dominantErrorCode(result.modelErrors)],
   };
 }
 

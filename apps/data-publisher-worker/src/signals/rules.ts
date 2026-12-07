@@ -78,7 +78,12 @@ function analyticsRules(job: SignalJob, countsR2: boolean): readonly RuleKey[] {
           { id: "publication.pollTruncated", threshold: `warn: the run truncated; firing: truncated for > ${T.pollTruncatedFiringMs} ms` },
         ]
       : []),
-    ...(job === "digest" ? [{ id: "digest.rejections", threshold: `firing: ≥ ${T.rejectionsFloor} and > ${T.rejectionsFactor} × median of the previous runs (≥ ${T.minHistory})` }] : []),
+    ...(job === "digest"
+      ? [
+          { id: "digest.rejections", threshold: `firing: ≥ ${T.rejectionsFloor} and > ${T.rejectionsFactor} × median of the previous runs (≥ ${T.minHistory})` },
+          { id: "digest.translation", threshold: `warn: a model error code in the run; firing: > ${T.translationMissShare * 100} % of the translatable items not translated, or the same model error code in 2 consecutive runs` },
+        ]
+      : []),
   ];
 }
 
@@ -171,6 +176,27 @@ export function trendRules(current: SignalRun, history: History): RuleEntry[] {
         const values = previous.map((point) => point.counters[1] ?? 0);
         if (fewer(values)) return judged("unknown", rejections, null, `fewer than ${T.minHistory} previous runs`);
         return judged(rejections >= T.rejectionsFloor && rejections > T.rejectionsFactor * median(values) ? "firing" : "ok", rejections, done);
+      }
+      case "digest.translation": {
+        // c3 notTranslated, c4 translatable items, c5 the run's model error code (Behavior 13, 20).
+        // A point written before these slots existed has 0 in each: no share, no code.
+        const share = (counters: readonly number[]) => ((counters[3] ?? 0) > 0 ? (counters[2] ?? 0) / counters[3]! : 0);
+        const over = (counters: readonly number[]) => share(counters) > T.translationMissShare;
+        const code = current.counters[4] ?? 0;
+        const repeated = code !== 0 && previous[0]?.counters[4] === code;
+        const value = share(current.counters);
+        if (!over(current.counters) && code === 0) return judged("ok", value);
+        // Since: the oldest of the consecutive previous runs with the same finding.
+        let start = current.completedAtMs;
+        for (const point of previous) {
+          if (!(over(current.counters) ? over(point.counters) : point.counters[4] === code)) break;
+          start = point.completedAtMs;
+        }
+        const reason = [
+          ...(over(current.counters) ? [`${current.counters[2]} of ${current.counters[3]} items not translated`] : []),
+          ...(code === 0 ? [] : [`model error ${code} in ${repeated ? "2 consecutive runs" : "this run"}`]),
+        ].join("; ");
+        return judged(over(current.counters) || repeated ? "firing" : "warn", value, iso(start), reason);
       }
       default:
         throw new Error(`no rule ${key.id}`);
