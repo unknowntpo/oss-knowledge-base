@@ -37,6 +37,27 @@ merge events without introducing GitHub-specific branches into the core.
 Product interfaces follow the self-explanatory and localization rules in
 [Interface Principles](interface-principles.md).
 
+## Standing Forces
+
+Long-lived limits that every spec inherits (see
+[Vision](../process/workflow.md#vision-above-every-spec)). Only the owner
+adds or changes a row. The [constitution](../constitution.md) holds the
+engineering principles; this table holds the owner's product limits.
+
+| ID | Standing Force | Source |
+| --- | --- | --- |
+| VF1 | Cloud spend stays inside the plan's included amounts; overage is judged against a budget of $5 a month | Owner decision 2026-10-21 (Spec 026) |
+| VF2 | Nothing becomes public without the owner's approval of that specific publication | #66; workflow CB3 |
+| VF3 | Privacy: what personal data may be stored, derived, and shown | Owner to fill. Open work: Spec 036 (PR #196), Spec 019 decision 8 (PR #180) |
+| VF4 | Read paths precompute at publication whatever can be computed ahead of a request | Recorded in the 2026-12-05 data optimization scan; owner to confirm the wording |
+
+## Success metrics
+
+Owner to fill: the observable values that say the direction is being met
+(for example a reader-facing latency, a freshness bound, a coverage count).
+Until then, agents use the Success signals below and the budgets in each
+spec.
+
 ## Success signals
 
 The first release succeeds when a user can enter a KIP identifier and:

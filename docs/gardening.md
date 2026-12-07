@@ -1325,3 +1325,22 @@ the two `viewer/` items below.
   `SEARCH_EMBEDDING` or `DIGEST_ENABLED`.
 - **Layer:** test (SM4 and DOC20 rows for an any-of node).
 - **Source:** merge of #181 and #182, 2026-10-28.
+
+### G106. The vision-first workflow rules have no gate
+- **Where:** `docs/process/workflow.md` (Vision, Exploration, Spec
+  acceptance, Discovery loop, Process self-improvement);
+  `scripts/check-spec-traceability.ts`.
+- **Why:** the rules of 2026-12-07 are checked only by an agent reading
+  them. An agent can merge a spec with no `Vision:` line, with a Force still
+  marked `needs owner`, or with no acceptance record, and no machine stops it.
+- **Fix:** (1) a spec gate that fails when a new spec has no `Vision:` line
+  or keeps a `needs owner:` marker while its Status is not Draft; (2) a PR
+  check that requires an acceptance record with rows SA1–SA6 on the head
+  commit of a spec PR, and a `Lesson:` line in a fix PR; (3) a path rule
+  that blocks a self-merge of `docs/process/workflow.md`,
+  `docs/product/vision.md` and `docs/constitution.md`; (4) a scheduled check
+  that fails when the newest file in `docs/process/scans/` is older than 8
+  days; (5) the `self-merged` and `needs-owner` labels, and a command that
+  prints the two pilot 002 metrics.
+- **Layer:** static check (CI gates) for 1–4; tooling for 5.
+- **Source:** workflow revision, 2026-12-07 (`docs/process/pilot-002.md`).

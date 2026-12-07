@@ -1,10 +1,12 @@
 # Idea-to-production workflow
 
-Status: Pilot (see `pilot-001.md`)
+Status: Pilot (see `pilot-001.md`; the vision-first rules of 2026-12-07 are
+under trial in `pilot-002.md`)
 
 Every idea becomes something a machine can judge before AI writes code for it.
-AI produces drafts, code, and first reviews; tests, measurements, and runtime
-checks decide; a human owns intent, tradeoffs, and the definition of done.
+The owner aligns on the vision and on the core boundaries. Agents derive specs
+from the vision, explore, implement, verify, find defects, and improve this
+process. Tests, measurements, and runtime checks decide.
 
 Grounded in the `andrew-arch-skill` methodology (intent → assertion,
 documents as control plane) and in this repository's 2026-09 Dev incidents,
@@ -16,11 +18,16 @@ failure path.
 Two loops, after Lauren Tan's published agent workflow
 (https://aiidelist.com/blog/lauren-tan-grok-bot-pstack-workflow):
 
-- **Outer loop — what deserves work (human).** The human owns intent,
-  tradeoffs, and the decision to merge and deploy. The human reviews intent
-  artifacts — the spec's Example, the simplification review, the generated
-  test plan — and the independent verifier's verdict, not diffs line by line.
+- **Outer loop — what deserves work (owner for the vision, agents below
+  it).** The owner writes and changes the [vision](#vision-above-every-spec)
+  and decides every [core boundary](#core-boundaries). Agents decide what to
+  build inside the vision: they explore, write specs, and accept them under
+  [Spec acceptance](#spec-acceptance-agents-accept-exceptions-escalate). The
+  owner reads a spec only when it is escalated, and does not review diffs
+  line by line.
 - **Inner loop — a scoped task becomes a verified change (agents).**
+  - The **spec author** explores and writes the spec; the **acceptor**, a
+    different agent, accepts it or escalates.
   - The **implementer** turns an accepted spec into the smallest change that
     satisfies it, writes tests first, and reviews its own diff line by line.
   - The **independent verifier** is a different agent — by default a Fable
@@ -38,15 +45,35 @@ Two loops, after Lauren Tan's published agent workflow
 
 Keep one intent per PR so a verdict, a revert, or a rollback stays small.
 
-Merge authority: the human aligns on core decisions only — new intent or
-product behavior, ADRs, data formats or contracts read by others, production
-deploys and release tags, credentials, permissions, cost, public surfaces (a
-new public URL or site, making data public, a new external integration), and
-irreversible operations (when unsure, treat it as core). Other changes merge
-without a human once gates are green and the verifier passed the final commit;
-each is reported afterwards in one line. A PR that changes only Markdown
-documentation (`docs/**`, `*.md`) needs green gates but no independent
-verifier.
+### Core boundaries
+
+The owner decides these. An agent never merges or performs them without the
+owner's approval of that specific change. When unsure, treat it as core.
+
+| ID | Core boundary |
+| --- | --- |
+| CB1 | Cost: a new or raised spend, a new paid meter, or a change that worsens a meter already past its included amount |
+| CB2 | Credentials and permissions |
+| CB3 | Public surfaces: a new public URL or site, making data public, a new external integration |
+| CB4 | Irreversible operations, deletion included |
+| CB5 | Data formats or contracts read by others |
+| CB6 | Production deploys and release tags |
+| CB7 | ADRs (a choice that crosses features) |
+| CB8 | The vision, this workflow, merge authority, and the constitution, even when the PR changes only Markdown |
+
+"New intent or product behavior" is no longer core by itself (owner decision
+2026-12-07). It is core only when it falls outside the vision, needs a new
+taste judgment, or touches CB1–CB8; Spec acceptance decides that per spec.
+
+### Merge authority
+
+Changes that touch no core boundary merge without the owner once gates are
+green and the verifier passed the final commit. The merging agent adds the
+`self-merged` label and reports each merge to the owner afterwards in one
+line: PR number, intent, and the evidence link. A PR that changes only
+Markdown documentation (`docs/**`, `*.md`) needs green gates but no
+independent verifier, with two exceptions: a PR that adds or changes a spec
+needs the Spec acceptance record, and a CB8 PR needs the owner.
 
 Low-risk, easily reverted PRs also merge without a human once gates are green
 and the verifier passed, even when they add small behavior or acceptance IDs to
@@ -66,15 +93,90 @@ also blocks it).
 
 | Stage | Owner | Artifact | Exit check |
 | --- | --- | --- | --- |
-| 1. Intent | Human | Spec: problem, user, observable outcome, non-goals | Outcome is observable |
-| 2. Assertions | Human; AI expands, human reviews the expansion | Numbered acceptance items in the spec | Every item names precondition, action, observable result, evidence |
-| 3. Decision | Human; AI lists alternatives | ADR when the choice crosses features | Alternatives judged against the spec's Forces, consequences, revisit trigger |
+| 0. Vision | Owner | `docs/product/vision.md`: direction, standing Forces, success metrics | Every standing Force has an ID and a source |
+| 1. Intent | Agent, from the vision | Spec: problem, user, observable outcome, non-goals | Outcome is observable; the spec names the vision part it serves |
+| 2. Assertions | Agent; a second agent accepts ([Spec acceptance](#spec-acceptance-agents-accept-exceptions-escalate)) | Numbered acceptance items in the spec | Every item names precondition, action, observable result, evidence; acceptance record posted |
+| 3. Decision | Agent lists alternatives; owner decides an ADR (CB7) | ADR when the choice crosses features | Alternatives judged against the spec's Forces, consequences, revisit trigger |
 | 4. Slice | AI | Smallest end-to-end change; tests first | Each new test was seen failing before the fix |
 | 5. Gates | Machine; verifier with the verification kit | Local checks → CI → Dev → Prod | `bun run check:traceability` and CI green; deployed E2E green |
 | 6. Runtime | Machine; alerts to human | Health fields, freshness, run evidence | A violated assertion is visible without manual tailing |
 
 When runtime behavior contradicts an assertion, change the spec first, then
 the code.
+
+## Vision (above every spec)
+
+The vision is the only artifact the owner writes from a blank page. It lives
+in [`docs/product/vision.md`](../product/vision.md) and holds three things:
+
+- **Direction:** who the product serves and what it becomes.
+- **Standing Forces:** the few long-lived limits that every spec inherits,
+  such as a cost ceiling, privacy, and what may be public. Each has an ID
+  (`VF1`, …) and a source (owner quote with date, or a spec decision).
+- **Success metrics:** observable values that say the direction is being
+  met.
+
+Rules:
+
+- Only the owner changes the vision (CB8). An agent may propose a change in a
+  PR; it never merges one.
+- Every new spec has a `Vision:` header line that names the vision section or
+  `VF` IDs it serves. A spec that cannot name one is outside the vision and is
+  escalated.
+- A spec inherits every standing Force. Its Forces table lists a `VF` only
+  when the design trades against it.
+- Specs whose PR opened before this rule merged need no `Vision:` line.
+
+## Exploration (before stage 1)
+
+Agents do use-case exploration, user interviews, and solution comparison with
+the `pattern-language` model. The owner does not take part unless asked
+through a Force.
+
+- Output: the spec's Evidence, Example, Forces table, and Solution Space. No
+  separate exploration document is required.
+- Every claim about a user or a use case cites its source: a captured
+  response or `/health` value with its time, a public community thread, or an
+  interview note with its date. A claim without a source is marked
+  `hypothesis`.
+- A Force the agent cannot settle from the vision, a written rule, or
+  evidence gets `needs owner: <one question>` in its Source cell. The owner
+  answers only those. The agent records the answer as an owner quote with its
+  date and removes the marker.
+
+## Spec acceptance (agents accept; exceptions escalate)
+
+A spec inside the vision that touches no core boundary is accepted by an
+agent, not by the owner (owner decision 2026-12-07).
+
+- **Who decides:** an acceptor agent that did not write the spec. It gets
+  only the spec PR, the vision, and this file. The author never accepts its
+  own spec.
+- **Evidence:** the acceptor posts an acceptance record as a PR comment: one
+  row per condition below, with `yes` or `no` and the spec line or Force ID
+  that supports the answer. A new commit to the spec invalidates the record.
+- **Decision:** when every row is `no`, the acceptor's record accepts the
+  spec; the PR merges under Merge authority and implementation may start.
+  When any row is `yes`, the agent escalates and nothing merges.
+
+| ID | Escalate when |
+| --- | --- |
+| SA1 | The spec has no `Vision:` line, or its Intent does not follow from the part it names |
+| SA2 | Two Forces conflict and no written rule or standing Force says which one wins |
+| SA3 | A Force is still marked `needs owner`, or the design rests on a new taste judgment with no written source |
+| SA4 | The design touches a core boundary (CB1–CB8) |
+| SA5 | The spec reverses a decision that an earlier spec or ADR records as the owner's |
+| SA6 | The acceptor cannot answer one of SA1–SA5 from the spec text |
+
+The acceptor also checks the stage 2 exit checks (Example on real data,
+Forces answered, simplification review, required assertion classes). A
+failure there goes back to the author, not to the owner.
+
+**Escalation format.** One escalation asks one question. It names the row
+(`SA2`, `CB1`, …), gives the options with the Forces each one trades, and
+states the agent's recommendation. The PR or issue that carries the question
+gets the `needs-owner` label, so the number of questions per week can be
+counted. Work that does not depend on the answer continues.
 
 ## Forces (約束) (stage 2, before the simplification review)
 
@@ -89,10 +191,11 @@ a source turns a taste into a rule that a reviewer and a test can check.
 - Purpose: the owner and the AI align on the goal by discussing only the
   Forces that matter most; the AI decides the rest (owner decision
   2026-11-16).
-- The AI drafts the Force list and marks the few that need the owner. The
-  owner argues with those and does not start from a blank page. This differs
-  from the `pattern-language` skill's practice mode, where the user writes
-  Forces first.
+- The AI drafts the Force list and marks the few that need the owner with
+  `needs owner: <one question>` (see [Exploration](#exploration-before-stage-1)).
+  The owner answers only those and does not start from a blank page. This
+  differs from the `pattern-language` skill's practice mode, where the user
+  writes Forces first.
 - Each spec has a `## Forces (約束)` table: ID (`FC1`, …), the Force in one
   sentence, its kind, its source (owner quote with date, measurement,
   incident, platform limit), and the Forces it conflicts with. Mark
@@ -207,6 +310,20 @@ verifier, an incident, or a human finds a defect, fix the instance, then add
 the type, gate, or test row that stops it recurring, and name that layer in
 the PR. A note in a rule file is the last resort.
 
+### Process self-improvement
+
+- **Per finding (who: the agent that fixes it).** Every PR that fixes an
+  incident, a verifier finding, or a discovery-scan finding has one line in
+  its body: `Lesson: <layer> — <file or gate>`, or `Lesson: none — <reason>`.
+  The verifier fails the PR when the line is missing, and when the layer is
+  "rules" while a type, gate, or test row could hold the lesson.
+- **Periodic revision (who: an agent proposes, the owner decides).** At the
+  end of each pilot, and at least once a month, an agent reads the `Lesson:`
+  lines, the reverted PRs, and the `needs-owner` questions since the last
+  revision. It opens one PR against this file. Each proposed rule cites the
+  finding that motivates it. Each rule that no finding used in the period is
+  a delete candidate. The PR is CB8: the owner reviews its intent.
+
 ## Verification kit
 
 Verifiers do not rebuild a harness per PR. The repository keeps:
@@ -264,6 +381,45 @@ the command or map entry and lists it in its report.
   cron; #71: two real runs before the #72 backfill). Without it the operator
   learns the expected state from the incident.
 
+## Discovery loop
+
+Agents find defects and improvements; the owner does not have to notice them
+first (owner decision 2026-12-07). The 2026-12-05 data optimization scan
+(base `d78fa34`) is the worked example: it found a zh-Hant digest that had
+carried no translation since 2026-11-20 while every `/health` signal was
+`ok`.
+
+- **Who and when:** a scan agent, once a week, and after every Prod release
+  tag. The cadence is a starting value; the periodic revision adjusts it.
+- **What it reads:** runtime signals (`/health` on Dev and Prod, `signals`,
+  job records), data quality (served responses against their contracts and
+  against what a reader should see), and read paths (R2 reads, parsed bytes,
+  and latency per request).
+- **Limits:** read-only. Anonymous GETs to public endpoints and reads of the
+  repository only. It never calls the publisher's `/run`, and never calls an
+  endpoint that spends a metered budget (for example `/api/search`, which
+  moves the query gate and may spend Workers AI neurons) without the owner's
+  approval.
+- **Report:** one Markdown file per scan under `docs/process/scans/`, named
+  by date, opened as a PR. Each finding has: location (file and line),
+  current state labelled `observed`, `derived`, or `hypothesis`, a success
+  condition a test or command can check, existing tracking (spec, gardening
+  ID, or none), and its class from the table below. The report ends with
+  what it did not cover.
+- **Evidence that the loop runs:** the newest file in `docs/process/scans/`
+  is at most 8 days old.
+
+| Class | Condition | Action | Who decides |
+| --- | --- | --- | --- |
+| D1 | Restores behavior an accepted spec already states, or meets every low-risk condition under Merge authority | Open the fix PR directly; verifier and gates as usual | Agent |
+| D2 | Needs new or changed spec'd behavior, inside the vision, no core boundary | Write the spec; Spec acceptance | Agent |
+| D3 | Touches a core boundary, or reverses a recorded owner decision | Escalate one question with a recommendation | Owner |
+| D4 | Not worth fixing now | Add a gardening entry with its source | Agent |
+
+The scan agent assigns the class and states the condition it matched. The
+verifier of a D1 fix PR re-checks the class and fails the PR when the change
+is D2 or D3.
+
 ## Gardening
 
 Agents replicate existing workarounds, so debt spreads.
@@ -280,5 +436,7 @@ them from the list; prefer deleting a workaround to explaining it.
 - An AI "done" or "LGTM" is not evidence. A merge needs the implementer's
   line-by-line self-review, green gates, and the independent verifier's
   per-ID verdict with evidence on the final commit.
+- A spec is accepted only by an acceptance record with one row per `SA` ID on
+  the spec's final commit. An acceptor's "looks fine" is not a record.
 - Deployment evidence names the environment, the commit, and the observed
   values.

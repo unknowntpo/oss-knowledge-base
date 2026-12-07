@@ -6,7 +6,7 @@
 
 每個功能都從 [docs/specs](docs/specs) 裡的一份規格開始：意圖、以真實資料做的範例、精簡審查，以及編號的驗收項目。目前共有 {{value:specs}} 份規格，其中 {{value:enforcedSpecs}} 份標示 `Traceability: enforced`。完整流程寫在 [docs/process/workflow.md](docs/process/workflow.md)。
 
-1. **意圖**（人）：一個看得到的結果。
+1. **意圖**（agent 依負責人的 [vision](docs/product/vision.md) 撰寫）：一個看得到的結果。另一個 agent 驗收規格；規格超出 vision 或碰到核心事項時，升級給負責人。
 2. **斷言：** `D34`、`DOC4` 這類編號項目，各自寫明前提、動作、可觀察的結果與證據。規格必須涵蓋正常路徑、失敗與重試（項目數至少一樣多）、預算（附量測值與版本庫中的量測指令），以及可觀測性。
 3. **決策：** 選擇會影響多個功能時寫 ADR（[docs/architecture/decisions](docs/architecture/decisions)）。
 4. **切片：** 最小的端到端變更，先寫測試。
@@ -23,7 +23,7 @@
 
 - 測試必須先在沒有變更時被看到失敗，才算證明了斷言。
 - AI 說「完成」或「LGTM」不算證據。合併需要實作者逐行自我審查、所有關卡通過，以及**獨立驗證者**：另一個只拿到規格與 commit 的 agent，逐項重跑驗收項目並附證據記錄通過、失敗或無法驗證。任何新 commit 都會讓它的結論失效。
-- 人只決定核心事項：意圖、契約、成本、憑證、正式版發布與對外公開的介面（例如本站）。
+- 人撰寫 vision，並只決定核心事項：契約、成本、憑證、正式版發布、對外公開的介面（例如本站），以及流程本身的修訂。
 - 每個教訓都移到能承載它的最強層級：型別，其次是 CI 關卡、測試，最後才是書面規則。已知的權宜做法記在 [docs/gardening.md](docs/gardening.md)，避免 agent 照抄。
 
 ## CI/CD 與發版 {#cicd}
