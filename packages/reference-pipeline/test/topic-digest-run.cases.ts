@@ -99,7 +99,7 @@ export const testPlanRows = [
   { id: "D74", rule: "call order", input: "constructed: a ModelCalls ceiling of 3 requests", expected: "the 4th request is skipped; limited true" },
   { id: "D74", rule: "call order", input: "constructed: captured week with a Clef cap of 3 requests", expected: "3 Clef requests; the other threads get rules features; limited true" },
   { id: "D75", rule: "bounds", input: "constructed: the max_tokens of each call kind in a cold run", expected: "card 500, proposal 160, highlights 800, translation 4000" },
-  { id: "D75", rule: "bounds", input: "captured week, cold run with Clef", expected: "1 translation call for every item; its prompt ends with /no_think" },
+  { id: "D75", rule: "bounds", input: "captured week, cold run with Clef", expected: "1 translation call for every item; no /no_think suffix (D117)" },
   { id: "D78", rule: "style", input: "constructed: card sentences \"Omnia Ibrahim proposed Apache Kafka 4.4.0 RC4.\" and \"KIP-1349 moves snapshot frequency to bytes.\"", expected: "style {sentences 2, personLed 1}; summarizer prompt digest-prompts@5" },
   { id: "D79", rule: "coverage", input: "constructed: the translation batch returns non-JSON twice", expected: "en and zh-Hant coverage identical; notTranslated equals the zh-Hant items marked Not translated" },
   { id: "D79", rule: "coverage", input: "constructed: a complete en with an incomplete zh-Hant, retried", expected: "a new pair with identical coverage; the pointer names both new objects" },
@@ -145,4 +145,8 @@ export const testPlanRows = [
   { id: "D99", rule: "translate", input: "constructed: a card sentence \"… (KAFKA-PR-n, open).\" is translated with 已合併 in its parentheses", expected: "that item Not translated (English kept); rejections[\"translate:status-drift\"] 1; not cached; the other items translated" },
   // D100: the translator prompt carries the profile glossary, and its revision is in the translator revision.
   { id: "D100", rule: "translate", input: "constructed: Kafka profile with glossary kafka-glossary@2", expected: "revisions.translator.prompt digest-prompts@5|kafka-glossary@2; every translation prompt lists offloading → 卸載 and 磁碟 not 磁盤" },
+  { id: "D115", rule: "translator", input: "constructed: a cold run with a text model", expected: "every translation call uses @cf/google/gemma-4-26b-a4b-it; revisions.translator.model is the same; it has a price row" },
+  { id: "D116", rule: "text response", input: "Workers AI returns {choices: [{message: {content: \"[]\"}}], usage} (chat-completions shape)", expected: "text []; usage kept" },
+  { id: "D117", rule: "thinking", input: "constructed: a translator call and a summarizer call through WorkersAiModel", expected: "translator inputs carry chat_template_kwargs {enable_thinking: false}; summarizer inputs carry none" },
+  { id: "D118", rule: "run record", input: "constructed: the translation batch returns non-JSON twice, then a clean run", expected: "failed run: notTranslated equals translatable (> 0); clean run: notTranslated 0 of the same translatable" },
 ] as const;

@@ -7,7 +7,10 @@ import { PROTECTED_PATTERNS } from "./protect";
 
 export const PRICES = {
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast": { inputPerM: 26_668, outputPerM: 204_805 },
-  "@cf/qwen/qwen3-30b-a3b-fp8": { inputPerM: 4_625, outputPerM: 30_475 },
+  // The translator since 2026-12-07 (Spec 014 D115): $0.10 and $0.30 per M tokens in the model
+  // catalog (`wrangler ai models list`, read 2026-12-07), which is 9,091 and 27,273 neurons per M.
+  // It replaced @cf/qwen/qwen3-30b-a3b-fp8 (4,625 and 30,475), which Cloudflare stopped serving on 2026-11-20.
+  "@cf/google/gemma-4-26b-a4b-it": { inputPerM: 9_091, outputPerM: 27_273 },
   // Clef decision models (launched 2026-10-01): $0.09 and $0.24 per M input tokens, output not
   // billed; at $0.011 per 1,000 neurons that is 8,182 and 21,818 neurons per M input tokens.
   "@cf/cloudflare/clef-flash": { inputPerM: 8_182, outputPerM: 0 },

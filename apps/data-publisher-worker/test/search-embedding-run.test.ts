@@ -236,7 +236,7 @@ describe("Spec 016 embedding run", () => {
   });
 
   test("H22: a changed model revision, model, dimensions, or text assembly embeds every chunk again in place", async () => {
-    for (const change of [{ modelRevision: "2" }, { textAssemblyRevision: "title-text@2" }, { model: "@cf/qwen/qwen3-30b-a3b-fp8" }]) {
+    for (const change of [{ modelRevision: "2" }, { textAssemblyRevision: "title-text@2" }, { model: "@cf/google/gemma-4-26b-a4b-it" }]) {
       const h = harness();
       publishRelease(h.bucket, "r1", FIVE);
       await h.run();

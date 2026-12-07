@@ -6,7 +6,7 @@
  */
 import {
   cardInput, CLASSIFY_PROMPT, chooseHighlights, HIGHLIGHTS_PROMPT, MAX_TOKENS, mix,
-  MODELS, NO_THINK, parseClassification, PROMPT_REVISION, proposalRows, protect, rejectSentence, restore,
+  MODELS, parseClassification, PROMPT_REVISION, proposalRows, protect, rejectSentence, restore,
   parseModelJson, CLEF_EXCERPT_CHARS, CLEF_MAX_REQUESTS, CLEF_MODELS, CLEF_REVISION, clefFeatures, clefRequest, clefRequestTokens, packClefBatches,
   styleOf,
   RULES_REVISION, rulesClassify, SCORING_REVISION, selectCandidates, sourceCoverage, SUMMARIZE_PROMPT,
@@ -76,6 +76,12 @@ export interface DigestRunResult {
   readonly modelCalls: number;
   readonly fallbacks: number;
   readonly limited: boolean;
+  /**
+   * D118: the zh-Hant items this run left in English, and all its translatable items (card
+   * sentences, proposal lines, the headline, highlight titles and bodies); 0 and 0 for a failed run.
+   */
+  readonly notTranslated: number;
+  readonly translatable: number;
   readonly deferred: number;
   /** Estimated neurons spent by this run, and today's total after it. */
   readonly estimatedNeurons: number;
@@ -217,7 +223,7 @@ export async function runDigest(input: DigestRunInput): Promise<DigestRunResult>
   const finish = (fields: Partial<DigestRunResult> & Pick<DigestRunResult, "ok" | "reused">): DigestRunResult => {
     const completed = input.now();
     return {
-      sourceReleaseId: null, objectKeys: null, candidates: 0, cached: 0, fallbacks: 0,
+      sourceReleaseId: null, objectKeys: null, candidates: 0, cached: 0, fallbacks: 0, notTranslated: 0, translatable: 0,
       ...base,
       ...fields,
       completedAt: completed.toISOString(),
@@ -262,7 +268,7 @@ export async function runDigest(input: DigestRunInput): Promise<DigestRunResult>
         if (isComplete(zh)) {
           styled = styleOfDigest(en);
           if (!input.dryRun) await input.bucket.putPointer(pointerKey, pointerBody(pair.en, zhKey, pinned.release.releaseId));
-          return finish({ ok: true, reused: "pair", sourceReleaseId: pinned.release.releaseId, objectKeys: { en: pair.en, "zh-Hant": zhKey }, candidates: en.coverage.candidates });
+          return finish({ ok: true, reused: "pair", sourceReleaseId: pinned.release.releaseId, objectKeys: { en: pair.en, "zh-Hant": zhKey }, candidates: en.coverage.candidates, ...translationCounts(zh) });
         }
       }
       completeEn.push({ key: pair.en, en, zh: pair.zh });
@@ -283,7 +289,7 @@ export async function runDigest(input: DigestRunInput): Promise<DigestRunResult>
       }
       return finish({
         ok: true, reused: "en", sourceReleaseId: pinned.release.releaseId, objectKeys: { en: keys.en, "zh-Hant": keys.zh },
-        candidates: en.coverage.candidates, ...(input.dryRun ? { objects: { en: pairOut.en, "zh-Hant": pairOut.zh } } : {}),
+        candidates: en.coverage.candidates, ...translationCounts(pairOut.zh), ...(input.dryRun ? { objects: { en: pairOut.en, "zh-Hant": pairOut.zh } } : {}),
       });
     }
 
@@ -305,12 +311,24 @@ export async function runDigest(input: DigestRunInput): Promise<DigestRunResult>
     }
     return finish({
       ok: true, reused: "none", sourceReleaseId: pinned.release.releaseId, objectKeys: { en: enKey, "zh-Hant": zhKey },
-      candidates: en.coverage.candidates, cached: en.coverage.cached, fallbacks: en.coverage.fallbacks,
+      candidates: en.coverage.candidates, cached: en.coverage.cached, fallbacks: en.coverage.fallbacks, ...translationCounts(zh),
       ...(input.dryRun ? { objects: { en, "zh-Hant": zh } } : {}),
     });
   } catch (error) {
     return finish({ ok: false, reused: "none", sourceReleaseId: pinned.release.releaseId, failureKind: "write", error: sanitizeErrorMessage(String(error)) });
   }
+}
+
+/**
+ * D118: the items `translate` sends for a digest (the same list it builds), next to the ones it
+ * left in English. Counted on the zh-Hant object, so a reused pair reports its own numbers.
+ */
+function translationCounts(zh: DigestV1): { notTranslated: number; translatable: number } {
+  const translatable = zh.cards.reduce((sum, card) => sum + card.sentences.length, 0)
+    + zh.proposals.filter((row) => row.line !== null).length
+    + (zh.headline === null ? 0 : 1)
+    + (zh.highlightsProvenance === null ? 0 : 2 * zh.highlights.length);
+  return { notTranslated: zh.coverage.notTranslated, translatable };
 }
 
 /** Behavior 18 (slice 2c): both objects of a pair carry the run's coverage, computed after translation. */
@@ -639,7 +657,7 @@ async function translate(
   }
   for (let index = 0; index < todo.length; index += TRANSLATE_BATCH) {
     const batch = todo.slice(index, index + TRANSLATE_BATCH);
-    const prompt = `${translatePrompt(profile)}\n<items>\n${JSON.stringify(batch.map((entry) => ({ id: entry.item.id, text: entry.masked })))}\n</items>\n${NO_THINK}`;
+    const prompt = `${translatePrompt(profile)}\n<items>\n${JSON.stringify(batch.map((entry) => ({ id: entry.item.id, text: entry.masked })))}\n</items>`;
     let parsed: unknown;
     for (let attempt = 0; attempt < 2 && calls.enabled; attempt += 1) {
       const output = await calls.call(MODELS.translator, prompt, MAX_TOKENS.translation);

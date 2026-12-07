@@ -270,8 +270,8 @@
         "zh-Hant": "Qwen3 30B"
        },
        "lead": {
-        "en": "`@cf/qwen/qwen3-30b-a3b-fp8` translates the validated English in batches of 60. Identifiers, citations and links are swapped for placeholders first; if one is lost, the item stays in English and is labelled \"Not translated\".",
-        "zh-Hant": "`@cf/qwen/qwen3-30b-a3b-fp8` 以每批 60 句翻譯通過驗證的英文。編號、引用與連結先換成佔位符；若佔位符遺失，該項保留英文並標示「Not translated」。"
+        "en": "`@cf/google/gemma-4-26b-a4b-it` translates the validated English in batches of 60. Identifiers, citations and links are swapped for placeholders first; if one is lost, the item stays in English and is labelled \"Not translated\".",
+        "zh-Hant": "`@cf/google/gemma-4-26b-a4b-it` 以每批 60 句翻譯通過驗證的英文。編號、引用與連結先換成佔位符；若佔位符遺失，該項保留英文並標示「Not translated」。"
        },
        "facts": [
         {

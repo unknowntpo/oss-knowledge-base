@@ -170,7 +170,28 @@ const builders: Record<string, () => { readonly rules: readonly RuleEntry[]; rea
   "job.r2ClassA|5,001, median 100": () => trend(run("kip-pages", { r2: { classA: 5_001, classB: 0 } }), medianHistory("r2ClassA", 100), "job.r2ClassA", "kip-pages"),
   "job.r2ClassA (publication 2026-10-13 shape)|8,190, median 800": () => trend(run("publication", { r2: { classA: 8_190, classB: 9_000 } }), medianHistory("r2ClassA", 800), "job.r2ClassA", "publication"),
   "job.r2ClassA (cost-guard, r2Counted 0)|any": () => trend(run("cost-guard", { r2: null }), medianHistory("r2ClassA", 0), "job.r2ClassA", "cost-guard"),
+  // c3 notTranslated, c4 translatable items, c5 the run's model error code (Behavior 13).
+  "digest.translation|12 of 60 not translated (20 %)": () => translation([12, 60, 0]),
+  "digest.translation|13 of 60 not translated": () => translation([13, 60, 0]),
+  "digest.translation|61 of 61 not translated (Dev 2026-12-06)": () => translation([61, 61, 5_028], [61, 61, 5_028]),
+  "digest.translation|0 of 0 (nothing to translate)": () => translation([0, 0, 0]),
+  "digest.translation|error code 5028, previous run none": () => translation([0, 60, 5_028], [0, 60, 0]),
+  "digest.translation|error code 5028, no previous point": () => translation([0, 60, 5_028]),
+  "digest.translation|error code 5028, previous run 3036": () => translation([0, 60, 5_028], [0, 60, 3_036]),
+  "digest.translation|error code 5028, previous run 5028": () => translation([0, 60, 5_028], [0, 60, 5_028]),
+  "digest.translation|error code 5028, previous runs none then 5028 (not consecutive)": () => translation([0, 60, 5_028], [0, 60, 0], [0, 60, 5_028]),
+  "digest.translation|3 of 60 not translated, no error code, previous run 5028": () => translation([3, 60, 0], [3, 60, 5_028]),
 };
+
+type TranslationCounters = readonly [notTranslated: number, translatable: number, errorCode: number];
+
+/** `digest.translation` for a run with these c3–c5, after previous runs (newest first) with theirs. */
+function translation(current: TranslationCounters, ...previous: TranslationCounters[]) {
+  return trend(
+    run("digest", { counters: [449, 0, ...current, 0] }),
+    history(...previous.map((counters, index) => point(index + 1, { counters: [449, 0, ...counters, 0] }))),
+    "digest.translation", "digest");
+}
 
 function rejections(median: number, count: number): History {
   return history(...Array.from({ length: count }, (_, index) => point(index + 1, { counters: [400, median, 0, 0, 0, 0] })));
@@ -260,7 +281,7 @@ describe("Spec 028 slice 1: flag, runId and data point", () => {
     const atMs = Date.parse(at);
     const points = {
       publication: metricPoint(publicationSignalRun({ ...EXAMPLE_LAST_RUN, ok: false, failureKind: "pipeline", error: "x", retryAfterSeconds: 300, r2: { classA: 3, classB: 4 }, sources: { github: source(false, null), mail: source(true, at), jira: source(false, null) } } as never, { runId: "publication-a", startedAtMs: atMs - 5_000, finishedAtMs: atMs }), "production"),
-      digest: metricPoint(digestSignalRun({ ok: true, completedAt: at, durationMs: 9_000, candidates: 449, rejections: { unparsable: 4, empty: 1 }, r2: { classA: 2, classB: 300 } } as never, { runId: "digest-a", sourceRunId: "publication-a" }), "development"),
+      digest: metricPoint(digestSignalRun({ ok: true, completedAt: at, durationMs: 9_000, candidates: 449, rejections: { unparsable: 4, empty: 1 }, notTranslated: 3, translatable: 61, modelErrors: [{ code: 5_028 }], r2: { classA: 2, classB: 300 } } as never, { runId: "digest-a", sourceRunId: "publication-a" }), "development"),
       embedding: metricPoint(embeddingSignalRun({ ok: true, completedAt: at, durationMs: 4_000, embeddedThisRun: 64, pending: 120, quarantined: 2, deletedThisRun: 5, r2: { classA: 0, classB: 3 } } as never, { runId: "embedding-a", sourceRunId: "publication-a" }), "development"),
       "cost-guard": metricPoint(costGuardSignalRun({ ok: true, status: "warn", breaker: { tripped: true } }, { runId: "cost-guard-a", startedAtMs: atMs - 700, finishedAtMs: atMs }), "development"),
       retention: metricPoint(retentionSignalRun({ ok: true, status: "ok", at, elapsedMs: 60_000, dryRun: true, deleted: { objects: 10, bytes: 2_048 }, remaining: 5, candidates: { objects: 15 }, r2: { classA: 11, classB: 40 } }, { runId: "retention-a" }), "development"),
@@ -270,7 +291,7 @@ describe("Spec 028 slice 1: flag, runId and data point", () => {
     const done = atMs;
     expect(points).toEqual({
       publication: { indexes: ["publication-a"], blobs: ["publication", "production", "failed", ""], doubles: [0, 5_000, 3, 4, 1, done, 0, 1, 0, 0, 0, 0] },
-      digest: { indexes: ["digest-a"], blobs: ["digest", "development", "ok", "publication-a"], doubles: [1, 9_000, 2, 300, 1, done, 449, 5, 0, 0, 0, 0] },
+      digest: { indexes: ["digest-a"], blobs: ["digest", "development", "ok", "publication-a"], doubles: [1, 9_000, 2, 300, 1, done, 449, 5, 3, 61, 5_028, 0] },
       embedding: { indexes: ["embedding-a"], blobs: ["embedding", "development", "ok", "publication-a"], doubles: [1, 4_000, 0, 3, 1, done, 64, 120, 2, 5, 0, 0] },
       "cost-guard": { indexes: ["cost-guard-a"], blobs: ["cost-guard", "development", "warn", ""], doubles: [1, 700, 0, 0, 0, done, 1, 0, 0, 0, 0, 0] },
       retention: { indexes: ["retention-a"], blobs: ["retention", "development", "ok", ""], doubles: [1, 60_000, 11, 40, 1, done + 60_000, 10, 2_048, 5, 15, 1, 0] },
@@ -282,6 +303,23 @@ describe("Spec 028 slice 1: flag, runId and data point", () => {
       expect(value.blobs).toHaveLength(4);
       expect(value.doubles).toHaveLength(12);
     }
+  });
+});
+
+describe("Spec 028 amendment 2026-12-07: the digest's translation counters", () => {
+  const record = (modelErrors: readonly { readonly code?: number }[]) =>
+    digestSignalRun({ ok: true, completedAt: "2026-12-06T22:48:34.658Z", durationMs: 83_334, candidates: 548, rejections: {}, notTranslated: 61, translatable: 61, modelErrors } as never, { runId: "digest-a", sourceRunId: "" });
+
+  test("OB34: c3–c5 are notTranslated, the translatable items and the run's most frequent model error code (0 without one)", () => {
+    const deprecated = { code: 5_028 };
+    expect(record([deprecated, deprecated, { code: 3_036 }, {}]).counters).toEqual([548, 0, 61, 61, 5_028]);
+    // An error without a code (a thrown TypeError, a 429 without a number) is no code: 0.
+    expect(record([{}, {}]).counters.slice(2)).toEqual([61, 61, 0]);
+    expect(record([]).counters.slice(2)).toEqual([61, 61, 0]);
+    // A tie goes to the smaller code, so two runs with the same errors agree.
+    expect(record([{ code: 5_028 }, { code: 3_036 }]).counters[4]).toBe(3_036);
+    // A record written before the fields existed (older `lastRun`) counts 0, which the rule reads as "not judged".
+    expect(digestSignalRun({ ok: true, completedAt: "2026-12-06T22:48:34.658Z", durationMs: 1, candidates: 1, rejections: {} } as never, { runId: "digest-b", sourceRunId: "" }).counters.slice(2)).toEqual([0, 0, 0]);
   });
 });
 

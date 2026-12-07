@@ -66,6 +66,16 @@ export const testPlanRows = [
   { id: "OB27", rule: "job.r2ClassA", input: "5,001, median 100", status: "firing" },
   { id: "OB27", rule: "job.r2ClassA (publication 2026-10-13 shape)", input: "8,190, median 800", status: "firing" },
   { id: "OB27", rule: "job.r2ClassA (cost-guard, r2Counted 0)", input: "any", status: "no entry" },
+  { id: "OB33", rule: "digest.translation", input: "12 of 60 not translated (20 %)", status: "ok" },
+  { id: "OB33", rule: "digest.translation", input: "13 of 60 not translated", status: "firing" },
+  { id: "OB33", rule: "digest.translation", input: "61 of 61 not translated (Dev 2026-12-06)", status: "firing" },
+  { id: "OB33", rule: "digest.translation", input: "0 of 0 (nothing to translate)", status: "ok" },
+  { id: "OB33", rule: "digest.translation", input: "error code 5028, previous run none", status: "warn" },
+  { id: "OB33", rule: "digest.translation", input: "error code 5028, no previous point", status: "warn" },
+  { id: "OB33", rule: "digest.translation", input: "error code 5028, previous run 3036", status: "warn" },
+  { id: "OB33", rule: "digest.translation", input: "error code 5028, previous run 5028", status: "firing" },
+  { id: "OB33", rule: "digest.translation", input: "error code 5028, previous runs none then 5028 (not consecutive)", status: "warn" },
+  { id: "OB33", rule: "digest.translation", input: "3 of 60 not translated, no error code, previous run 5028", status: "ok" },
 ] as const;
 
 export type SignalCase = (typeof testPlanRows)[number];
