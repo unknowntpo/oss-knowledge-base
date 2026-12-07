@@ -1903,7 +1903,9 @@ describe("Spec 014 D96: the English generated cache is seeded only from English 
 class ReplayAnalytics implements AnalyticsSql {
   readonly points: { indexes: string[]; blobs: string[]; doubles: number[] }[] = [];
   writeDataPoint(point: { indexes: string[]; blobs: string[]; doubles: number[] }) { this.points.push(point); }
-  async query(input: { readonly params?: Record<string, string | number | boolean | null> }) {
+  async query(input: { readonly query: string; readonly params?: Record<string, string | number | boolean | null> }) {
+    // The fake returns every double, so the real query must ask for c3–c5 itself.
+    for (const column of ["double9", "double10", "double11"]) expect(input.query).toContain(column);
     return {
       data: this.points.filter((point) => point.indexes[0] !== input.params?.runId).map((point) => ({
         index1: point.indexes[0], blob3: point.blobs[2], weight: 1,

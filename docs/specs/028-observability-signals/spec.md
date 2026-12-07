@@ -388,6 +388,9 @@ Numbered after the first draft's 12 behaviors; nothing above is renumbered.
     that existed then was `ok`. Why two conditions: the share catches a
     translator that fails in any way; the repeated code also catches a
     classifier or summarizer that fails while translations still pass.
+    Name and scope: the rule is named for its main output, the
+    translation share; its error-code condition reads every model call of
+    the digest run, so it can fire with all translations intact.
     Accepted costs: one slot holds one code, so a second code in the same
     run is not compared; an error without a Workers AI code (a 429 with no
     number) is no code; like every analytics rule it is `unknown` when the
