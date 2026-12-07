@@ -1,6 +1,7 @@
 # Workflow pilot 002: Read-path precompute (Spec 037 and three scan findings)
 
-Status: Started 2026-12-07; results not yet recorded.
+Status: Proposed 2026-12-07. The pilot starts when the PR that adds this file
+merges; results are not yet recorded.
 
 Goal: run one multi-spec topic through the vision-first rules that
 `workflow.md` gained on 2026-12-07, and record where they held, where they
@@ -12,11 +13,23 @@ trusted. Pilot 002 tests whether the owner can stop reviewing each spec.
 
 | # | Hypothesis | Evidence | Result |
 | --- | --- | --- | --- |
-| H1 | An acceptor agent can decide spec acceptance: its `SA1`–`SA6` record matches what the owner would have decided | The owner audits every acceptance record of this pilot after the fact and marks each row agree or disagree | |
+| H1 | An acceptor agent can replace the owner's intent review of each spec: its `SA1`–`SA6` record matches what the owner would have decided, and it catches the defect classes of pilot 001 findings 1, 2, and 4 | The owner audits every acceptance record of this pilot after the fact and marks each row agree or disagree | |
 | H2 | Escalations are few and each is a real owner decision | Metric M1; the owner marks each `needs-owner` question as needed or avoidable | |
 | H3 | Agent-accepted and agent-merged work does not get taken back | Metric M2 | |
 | H4 | The discovery loop finds real defects before the owner does | Scan findings later confirmed by a fix PR whose verifier passed, against defects the owner reported first in the same period | |
 | H5 | Each lesson lands in a trust layer stronger than a rule file | `Lesson:` lines of the pilot's fix PRs, counted per layer | |
+
+Pilot 001 concluded that three layers stay, and one of them was the human
+intent review: it caught an abstract spec, an over-designed API, and a
+table/test drift risk (findings 1, 2, 4). The 2026-12-07 revision removes
+that review for specs inside the vision. H1 tests exactly this conflict. If
+H1 fails, the owner's review of each spec comes back.
+
+## Prerequisites
+
+1. The `self-merged` and `needs-owner` labels exist in the repository.
+   Without them M1 and M2 cannot be counted.
+2. Read-side measurement (see Topic).
 
 ## Topic
 
@@ -25,10 +38,12 @@ computed ahead of a request (standing Force VF4 in
 [`docs/product/vision.md`](../product/vision.md)).
 
 Source: the data optimization scan of 2026-12-05 (base `main` `d78fa34`),
-section 1 (read paths) and items 1, 3, and 4 of its top five. The scan report
-is not in the repository yet; the baselines the pilot needs are copied here.
-Latency figures come from 2–3 anonymous GETs per endpoint and show magnitude
-only.
+all of section 1 (read paths). Items 1, 3, and 4 of its top five are the
+first slices (P1–P3), and Spec 037 is P4; the remaining read paths follow as
+P5–P9. The scan report is not in the repository yet; the baselines the pilot
+needs are copied here. Latency figures come from 2–3 anonymous GETs per
+endpoint and show magnitude only. Reads are R2 objects per request, cold /
+warm isolate.
 
 | Slice | Endpoint | Baseline (2026-12-05, Dev) | Change | Tracking |
 | --- | --- | --- | --- | --- |
@@ -36,16 +51,23 @@ only.
 | P2 | `GET /api/search` | 3 + N R2 reads per query (N ≤ 12 shards); parses `terms.json` (593 KB) on every query | Cache `manifest.json` and `terms.json` in the isolate, keyed by `indexRevision` | No spec yet (G48 covers only the latency estimate) |
 | P3 | `GET /api/activity` | Cold: 18 R2 reads for a 421-byte response, first byte after 0.97–1.04 s. Warm: 0 reads | The publisher writes one object per project at the end of a publication tick; the Function reads that object | No spec yet |
 | P4 | `GET /api/people/:project/:id` | Cold: 17 R2 reads today, 26–28 at 12 months; first byte after 0.8–3.4 s | Read one manifest and one of 64 person shards | Spec 037, PR #200 (joins this pilot as it stands) |
+| P5 | `GET /api/detail/:id` | 3 / 2 reads; parses the whole detail map to find one digest; first byte after 0.40–1.10 s | Cache `current.json` in the isolate; later, Feed entries carry the detail digest (changes a Spec 008 rule) | No spec yet |
+| P6 | `GET /api/search-detail/:ref` | 3 / 3 reads; parses one shard (about 1.70 MB) to find one group | `detailRef` carries the detail SHA-256 | No spec yet (G37 covers only cache headers) |
+| P7 | `GET /api/digest` | 2 / 2 reads; parses 332 KB and strips internal fields per request; first byte after 0.50 s | The digest job also writes the public-fields object | No spec yet |
+| P8 | `GET /api/people` and `GET /api/people/:project?q=` (Dev only) | 4 / 0 and 13 / 0 reads | Review ingestion writes one `people-index.json` per project | No spec yet (a Spec 037 non-goal) |
+| P9 | publisher `GET /health` | At least 5 R2 reads and 6 Durable Object requests per request; no cache | Cache the assembled body for 30–60 s | No spec yet |
 
-Out of scope: the other read paths of scan section 1 (`/api/detail`,
-`/api/search-detail`, `/api/digest`, `/api/people` search, publisher
-`/health`), the Feed response shape (G22), and items 2 and 5 of the scan's top
-five (digest translator model, R2 retention).
+Order: the read-side measurement first, then P1–P4, then P5–P9. The agent
+may reorder P5–P9 by measured benefit and records why.
 
-Prerequisite: read-side measurement. Pages Functions do not record R2 reads,
-parsed bytes, or time per request today, so the second acceptance check below
-cannot run. The first slice adds a counting wrapper around the bucket and a
-`server-timing` response header; the P1–P4 baselines are then measured again
+Out of scope: the Feed response shape (gardening G22), the later steps of
+`/api/search` (splitting `terms.json` and the shards), and items 2 and 5 of
+the scan's top five (digest translator model, R2 retention).
+
+Read-side measurement: Pages Functions do not record R2 reads, parsed bytes,
+or time per request today, so the second acceptance check below cannot run.
+The first slice adds a counting wrapper around the bucket and a
+`server-timing` response header. The P1–P9 baselines are then measured again
 with it before any slice changes a read path.
 
 ## Acceptance
@@ -60,9 +82,11 @@ Each slice passes both checks on Dev, with evidence from a committed command.
    behavior with their own acceptance items.
 2. **Fewer R2 reads per request.** The count comes from the read-side
    measurement, for a cold and a warm isolate. Targets from the scan: P2 warm
-   3 + N → 1 + N; P3 cold 18 → 1; P4 cold 17 → at most 4. P1 is the
-   exception: it reads 2 objects before and after, so its target is parsed
-   bytes per request, 11.19 MB → 0 (no `JSON.parse` in the Function).
+   3 + N → 1 + N; P3 cold 18 → 1; P4 cold 17 → at most 4; P5 warm 2 → 1;
+   P6 3 → 2; P8 cold 13 → 1 and 4 → 1; P9 0 reads for a second request
+   within 60 s. P1 and P7 are the exception: each reads 2 objects before and
+   after, so the target is parsed bytes per request (P1: 11.19 MB → 0; P7:
+   332 KB → 0, no `JSON.parse` in the Function).
 
 A slice that cannot keep the body byte-identical stops and escalates: a
 changed body is a contract change (CB5).
@@ -77,7 +101,11 @@ These follow from the rules and are part of what the pilot observes.
   per month.
 - **A reversed owner decision (SA5).** P3 reverses "No new object, no write"
   in Spec 030. P4 reverses Spec 019's rejection of a precomputed object per
-  person, which Spec 037 already argues with measurements.
+  person, which Spec 037 already argues with measurements. The later step of
+  P5 changes a Spec 008 rule.
+- **Expected without escalation.** P2, the first step of P5, and P9 add no
+  object, change no contract, and reverse no decision. They are the slices
+  where agent acceptance (H1) is expected to pass alone.
 - **Spec 037's open Forces (SA3).** FC15 and FC16 in PR #200 wait for the
   owner.
 - **Contracts (CB5).** Each new precomputed object needs a schema name and a
@@ -90,7 +118,7 @@ slice is live on Dev.
 
 | ID | Metric | Definition | Source | Result |
 | --- | --- | --- | --- | --- |
-| M1 | Owner questions per week | Number of PRs and issues with the `needs-owner` label that were created in the week. One question per labelled item, as the escalation format requires | `gh pr list` and `gh issue list` with `--repo unknowntpo/oss-knowledge-base --state all --label needs-owner --json number,createdAt` | |
+| M1 | Owner questions per week | Number of comments whose first line starts with `Owner question (`, posted in the week on PRs and issues with the `needs-owner` label. A question asked in a chat counts only after it is copied to the PR, which the escalation format requires | `gh pr list` and `gh issue list` with `--repo unknowntpo/oss-knowledge-base --state all --label needs-owner --json number,comments` | |
 | M2 | PR revert rate | Reverted ÷ merged. Merged: PRs with the `self-merged` label merged in the period. Reverted: those PRs later undone by a revert commit or by a PR whose body says `Reverts #<number>`, within 14 days of the merge | `gh pr list --repo unknowntpo/oss-knowledge-base --state merged --label self-merged`, and a search for `Reverts #` | |
 
 Baseline for M1: not measured. Before 2026-12-07 the owner reviewed every

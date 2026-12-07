@@ -59,7 +59,7 @@ owner's approval of that specific change. When unsure, treat it as core.
 | CB5 | Data formats or contracts read by others |
 | CB6 | Production deploys and release tags |
 | CB7 | ADRs (a choice that crosses features) |
-| CB8 | The vision, this workflow, merge authority, and the constitution, even when the PR changes only Markdown |
+| CB8 | The vision, this workflow, merge authority, and the constitution, even when the PR changes only Markdown (the constitution also needs its own ADR) |
 
 "New intent or product behavior" is no longer core by itself (owner decision
 2026-12-07). It is core only when it falls outside the vision, needs a new
@@ -72,8 +72,10 @@ green and the verifier passed the final commit. The merging agent adds the
 `self-merged` label and reports each merge to the owner afterwards in one
 line: PR number, intent, and the evidence link. A PR that changes only
 Markdown documentation (`docs/**`, `*.md`) needs green gates but no
-independent verifier, with two exceptions: a PR that adds or changes a spec
-needs the Spec acceptance record, and a CB8 PR needs the owner.
+independent verifier, with two exceptions: a PR that adds a spec or changes
+a spec's Intent, Forces, Behavior, or Acceptance needs the Spec acceptance
+record, and a CB8 PR needs the owner. A `Status:` change, a removed
+`[pending]` tag, and a regenerated test plan need no record.
 
 Low-risk, easily reverted PRs also merge without a human once gates are green
 and the verifier passed, even when they add small behavior or acceptance IDs to
@@ -82,7 +84,10 @@ All must hold: reverting the merge commit fully restores the previous state
 (an auto-deploy on merge redeploys it); no data format, contract, migration or
 persisted state change; no credential, permission or cost change; no new public
 URL, newly public data or external integration; no Prod release tag or manual
-Prod deploy; one small intent. If any fails, or when unsure, it is core.
+Prod deploy; one small intent. Such a PR needs no Spec acceptance record; its
+verifier checks the conditions. If any condition fails, or when unsure, the
+change goes through Spec acceptance, which escalates it when it touches a
+core boundary.
 
 A public surface needs the human's explicit approval of that specific
 publication even after the PR passed verification, because a passing verdict
@@ -150,8 +155,9 @@ A spec inside the vision that touches no core boundary is accepted by an
 agent, not by the owner (owner decision 2026-12-07).
 
 - **Who decides:** an acceptor agent that did not write the spec. It gets
-  only the spec PR, the vision, and this file. The author never accepts its
-  own spec.
+  the spec PR, the vision, this file, and read access to the repository for
+  earlier specs and ADRs (SA5). It does not get the author's reasoning. The
+  author never accepts its own spec.
 - **Evidence:** the acceptor posts an acceptance record as a PR comment: one
   row per condition below, with `yes` or `no` and the spec line or Force ID
   that supports the answer. A new commit to the spec invalidates the record.
@@ -174,9 +180,11 @@ failure there goes back to the author, not to the owner.
 
 **Escalation format.** One escalation asks one question. It names the row
 (`SA2`, `CB1`, …), gives the options with the Forces each one trades, and
-states the agent's recommendation. The PR or issue that carries the question
-gets the `needs-owner` label, so the number of questions per week can be
-counted. Work that does not depend on the answer continues.
+states the agent's recommendation. Each question is one PR or issue comment
+whose first line is `Owner question (<row>):`, and that PR or issue gets the
+`needs-owner` label, so questions per week can be counted. A question asked
+in a chat is copied to the PR in the same form. Work that does not depend on
+the answer continues.
 
 ## Forces (約束) (stage 2, before the simplification review)
 
@@ -390,7 +398,9 @@ carried no translation since 2026-11-20 while every `/health` signal was
 `ok`.
 
 - **Who and when:** a scan agent, once a week, and after every Prod release
-  tag. The cadence is a starting value; the periodic revision adjusts it.
+  tag. The coordinating agent schedules it; the owner does not start it. The
+  first report is due within 8 days after this rule merges. The cadence is a
+  starting value; the periodic revision adjusts it.
 - **What it reads:** runtime signals (`/health` on Dev and Prod, `signals`,
   job records), data quality (served responses against their contracts and
   against what a reader should see), and read paths (R2 reads, parsed bytes,

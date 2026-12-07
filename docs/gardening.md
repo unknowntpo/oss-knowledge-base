@@ -1340,7 +1340,6 @@ the two `viewer/` items below.
   that blocks a self-merge of `docs/process/workflow.md`,
   `docs/product/vision.md` and `docs/constitution.md`; (4) a scheduled check
   that fails when the newest file in `docs/process/scans/` is older than 8
-  days; (5) the `self-merged` and `needs-owner` labels, and a command that
-  prints the two pilot 002 metrics.
-- **Layer:** static check (CI gates) for 1–4; tooling for 5.
+  days; (5) a command that prints the two pilot 002 metrics.
+- **Layer:** static check.
 - **Source:** workflow revision, 2026-12-07 (`docs/process/pilot-002.md`).
