@@ -354,17 +354,17 @@ Each step is the owner's. Nothing below runs at merge.
    "DEV_VERIFY_TRIGGER_TOKEN is not set" and passes; `Promote to production`
    runs `classify` only, summary "report only"; the next 01:00 UTC drift job is
    red (31+ days). Prod unchanged.
-2. Create two random tokens (do not reuse `MANUAL_TRIGGER_TOKEN`) and put them:
+2. GitHub → Settings → Environments → `production`: add yourself as required
+   reviewer; deployment branches: `main` and tags `v*`. From then on a tag
+   pushed by hand also waits for your approval. Create
+   `production-auto` (New environment) with deployment branch `main` only. Optional: limit
+   `development` to `main`.
+3. Create two random tokens (do not reuse `MANUAL_TRIGGER_TOKEN`) and put them:
    - `cd apps/data-publisher-worker && bunx wrangler secret put VERIFY_TRIGGER_TOKEN -c wrangler.development.jsonc` (Dev token);
    - `gh secret set DEV_VERIFY_TRIGGER_TOKEN --env development` (Dev token);
    - `bunx wrangler secret put VERIFY_TRIGGER_TOKEN -c wrangler.production.jsonc` (Prod token);
    - `gh secret set PROD_VERIFY_TRIGGER_TOKEN --env production` and `--env production-auto` (Prod token).
    Expected: the next digest-changing `main` push runs one Dev digest run in `verify-development`.
-3. GitHub → Settings → Environments → `production`: add yourself as required
-   reviewer; deployment branches: `main` and tags `v*`. From then on a tag
-   pushed by hand also waits for your approval. Create
-   `production-auto` with deployment branch `main` only. Optional: limit
-   `development` to `main`.
 4. Check that no tag ruleset blocks `github-actions[bot]` from creating `v*` tags.
 5. `gh variable set PROD_AUTO_DEPLOY --body true`. Expected: the next green
    `main` push starts a promotion that waits on `production` (this range needs
@@ -374,7 +374,7 @@ Each step is the owner's. Nothing below runs at merge.
    (`digest.lastRun.completedAt` after the deploy, `notTranslated` ≤ 20 %);
    tag `v0.3.10` with the evidence line.
 
-Stop conditions: a red `classify` (no required reviewer) → do step 3; a red
+Stop conditions: a red `classify` (no required reviewer) → do step 2; a red
 `verify` with Rollback "INCOMPLETE" → follow the by-hand line in the summary;
 `undetermined` → read `docs/operations/release.md`, "When a promotion is red".
 Turn the whole path off with `gh variable set PROD_AUTO_DEPLOY --body false`.
