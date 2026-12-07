@@ -8,8 +8,10 @@ Decision: ADR-0008
 
 ```text
 feature branch ── pull request ──> CI only
-main push      ──────────────────> CI ──> development Pages
-vX.Y.Z tag     ──────────────────> CI + main ancestry ──> production Pages
+main push      ──────────────────> CI ──> development Pages ──> Dev E2E ──> Dev on-demand run
+                                     └─(green, PROD_AUTO_DEPLOY=true)──> promote-production.yml
+                                         ──> production Pages + Worker ──> Prod checks ──> record tag
+vX.Y.Z tag     ──────────────────> CI + main ancestry ──> production Pages (by hand)
 ```
 
 | Git event | Required evidence | Deployment |
@@ -17,6 +19,7 @@ vX.Y.Z tag     ──────────────────> CI + main
 | Pull request | typecheck, build, unit, integration, desktop/mobile E2E | none |
 | Push to `main` | same CI, exact retained `dist` artifact, deployed Dev E2E | `oss-knowledge-base-dev.pages.dev` |
 | Push `vX.Y.Z` tag | same CI, valid tag, tagged commit reachable from `main` | `oss-knowledge-base.pages.dev` |
+| Green `main` run, `PROD_AUTO_DEPLOY` = `true` (Spec 031) | the same run's artifact, Dev on-demand run, owner approval for owner-boundary changes | `oss-knowledge-base.pages.dev` and the Prod Worker, then the record tag |
 
 ## Acceptance assertions
 
@@ -255,6 +258,60 @@ Evidence on Prod, 2026-11-05:
 The 22:37 UTC tick will open the breaker on R2 storage. Under `monitor` this
 refuses nothing, so do not reset it. `enforce` waits for the dollar budget
 (CG22).
+
+## Automatic promotion
+
+Spec 031. `.github/workflows/promote-production.yml` starts after each green
+`CI and release` run on `main`. Its `classify` job writes to the run summary
+whether the range since the newest tag deploys, whether it needs the owner and
+why, and which jobs get an on-demand run. With the repository variable
+`PROD_AUTO_DEPLOY` unset or not `true`, that report is all it does.
+
+With it `true`, the `promote` job deploys the CI run's artifact and the Worker,
+verifies Prod, and pushes the next patch tag with one evidence line as its
+message. A change at the owner boundary (Spec 031 Behavior 2) waits for the
+required reviewer on the `production` environment. Others run in
+`production-auto`, whose wait timer (15 minutes) gives the owner a look
+first. Approve in the GitHub run page or the GitHub mobile app.
+
+The summary of `Classify the Prod promotion` is the page to read. Its first
+line says "High risk" with the rule, file and PR that made it so, or "Low risk"
+with the wait. A table lists each PR with its risk. With the switch on,
+`classify` also comments once on each PR of the range with a link to the run,
+so GitHub notifies you. To veto a low-risk promotion, open the run and press
+**Cancel workflow** before the wait ends. It comes back with the next green
+`main` push: label the PR `needs-owner` or turn the switch off to keep it out.
+
+Turn it off: `gh variable set PROD_AUTO_DEPLOY --body false`. The tag command
+below still works and is the fallback.
+
+### When a promotion is red
+
+Read the run summary of `Deploy, verify and record production`.
+
+- **`classify` red, "no required reviewer"**: add the reviewer to `production`
+  (Settings → Environments). Nothing deployed.
+- **A deploy step red, or Prod verification `regressed`**: the Rollback step
+  returned Pages and the Worker to the versions live before the deploy. Fix
+  forward on `main`; the next green push promotes again. If the summary says
+  "Rollback: INCOMPLETE", run the by-hand line it prints. Data is not rolled
+  back; if a digest ran, the next digest run replaces it.
+- **Prod verification `undetermined`**: nothing showed a break, and nothing
+  proved it works (a refused or capped digest run, a check that failed before
+  the deploy too). The new code stays on Prod without a tag. The next
+  promotion verifies the same range again. To finish now, read Prod `/health`
+  by hand and push the tag with the command below.
+- **`verify-development` red** (in `CI and release`): the Dev run regressed, or
+  was refused. Nothing promotes. A refused run (daily limit, too soon) passes
+  on "Re-run failed jobs" after the next scheduled run.
+
+### When the drift check is red
+
+The daily `Main ahead of Prod` job fails when the oldest code commit on `main`
+waited for Prod more than `PROD_DRIFT_MAX_DAYS` days (default 3). Run
+`bun run release:lead-time` for the table. Then open the latest
+`Promote to production` run: it is waiting for approval, red, or reported
+"report only" because the switch is off.
 
 ## Release command
 

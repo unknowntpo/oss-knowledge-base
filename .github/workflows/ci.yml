@@ -53,7 +53,8 @@ jobs:
           name: web-dist-${{ github.sha }}
           path: apps/web/dist
           if-no-files-found: error
-          retention-days: 3
+          # Spec 031: promote-production.yml deploys these bytes after an approval that may take days.
+          retention-days: 30
       - name: Retain the documentation site (Spec 025)
         uses: actions/upload-artifact@v4
         with:
@@ -145,6 +146,8 @@ jobs:
     concurrency:
       group: pages-development
       cancel-in-progress: true
+    outputs:
+      deployed_at: ${{ steps.clock.outputs.at }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -165,6 +168,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bun apps/web/scripts/deploy-pages.ts development --commit-hash=${{ github.sha }}
+      - name: Record when the new Worker code starts
+        id: clock
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - name: Deploy the isolated development data publisher
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -252,6 +258,35 @@ jobs:
             test-results/playwright-development
           if-no-files-found: ignore
           retention-days: 7
+
+  verify-development:
+    # Spec 031 Behavior 4: one real run of each affected job on Dev, judged now instead of after the daily cron.
+    # Uses the restricted DEV_VERIFY_TRIGGER_TOKEN (POST /digest/run only, 1 run a day); without it, it warns and skips
+    # unless PROD_AUTO_DEPLOY is on. promote-production.yml starts only after this run is green.
+    name: Verify affected jobs on development
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [deploy-development, e2e-development]
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    environment:
+      name: development
+      url: https://oss-knowledge-base-dev.pages.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Run and judge the affected jobs
+        env:
+          VERIFY_TRIGGER_TOKEN: ${{ secrets.DEV_VERIFY_TRIGGER_TOKEN }}
+          PROD_AUTO_DEPLOY: ${{ vars.PROD_AUTO_DEPLOY }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: >-
+          bun scripts/release/promote.ts verify-dev --head "$GITHUB_SHA" --before "${{ github.event.before }}"
+          --deployed-at "${{ needs.deploy-development.outputs.deployed_at }}"
 
   deploy-production:
     name: Deploy production

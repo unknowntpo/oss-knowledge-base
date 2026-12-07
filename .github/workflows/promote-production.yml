@@ -1,0 +1,160 @@
+# Spec 031: promote a green main to Prod without anyone starting it, verify it, roll back on a regression,
+# and tag the result as the record. Off until the owner sets the repository variable PROD_AUTO_DEPLOY to true;
+# until then `classify` only reports what would happen. A tag pushed by hand still deploys through ci.yml.
+#
+# The record tag is pushed with GITHUB_TOKEN, so it does not start ci.yml's tag deploy a second time
+# (GitHub: events made with GITHUB_TOKEN start no new workflow run).
+name: Promote to production
+
+on:
+  workflow_run:
+    workflows: ["CI and release"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    # The drift check (Behavior 10). 01:00 UTC is outside every Prod deploy window.
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One promotion at a time and never cancelled half way; a newer pending run replaces an older pending one.
+concurrency:
+  group: prod-promotion-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    name: Classify the Prod promotion
+    if: >-
+      ${{ github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Behavior 12: one comment per PR of the range, only while PROD_AUTO_DEPLOY is true.
+      pull-requests: write
+      issues: write
+    outputs:
+      deploy: ${{ steps.classify.outputs.deploy }}
+      needs_owner: ${{ steps.classify.outputs.needs_owner }}
+      base: ${{ steps.classify.outputs.base }}
+      jobs: ${{ steps.classify.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Classify the range since the newest tag
+        id: classify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PROD_AUTO_DEPLOY: ${{ vars.PROD_AUTO_DEPLOY }}
+        run: bun scripts/release/promote.ts classify --head ${{ github.event.workflow_run.head_sha }}
+
+  promote:
+    name: Deploy, verify and record production
+    needs: classify
+    if: ${{ needs.classify.outputs.deploy == 'true' && vars.PROD_AUTO_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+    # A deploy window wait (at most 125 min) plus the digest verification (at most 150 min) plus the deploys.
+    timeout-minutes: 300
+    environment:
+      name: ${{ needs.classify.outputs.needs_owner == 'true' && 'production' || 'production-auto' }}
+      url: https://oss-knowledge-base.pages.dev
+    concurrency:
+      group: pages-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      BASE_TAG: ${{ needs.classify.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Require Cloudflare credentials
+        run: test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - name: Require provisioned production runtime secrets
+        working-directory: apps/data-publisher-worker
+        run: |
+          configured="$(bunx wrangler secret list -c wrangler.production.jsonc)"
+          grep -q 'GITHUB_SOURCE_TOKEN' <<<"$configured"
+          grep -q 'MANUAL_TRIGGER_TOKEN' <<<"$configured"
+          grep -q 'CF_ANALYTICS_TOKEN' <<<"$configured"
+      - name: Require the Prod verify token when the digest is affected
+        if: ${{ contains(needs.classify.outputs.jobs, 'digest') }}
+        env:
+          VERIFY_TRIGGER_TOKEN: ${{ secrets.PROD_VERIFY_TRIGGER_TOKEN }}
+        working-directory: apps/data-publisher-worker
+        run: |
+          test -n "$VERIFY_TRIGGER_TOKEN" || { echo "::error::The digest is affected but PROD_VERIFY_TRIGGER_TOKEN is not set; nothing deployed."; exit 1; }
+          bunx wrangler secret list -c wrangler.production.jsonc | grep -q 'VERIFY_TRIGGER_TOKEN'
+      - name: Wait for the end of a Prod deploy window
+        run: bun scripts/release/promote.ts wait-window
+      - name: Download the artifact the CI run verified
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist-${{ github.event.workflow_run.head_sha }}
+          path: apps/web/dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Re-check the order and record what is live
+        id: snapshot
+        run: bun scripts/release/promote.ts snapshot --head "$HEAD_SHA" --out "$RUNNER_TEMP/snapshot.json"
+      - name: Deploy the verified artifact to production
+        id: deploy_pages
+        if: ${{ steps.snapshot.outputs.proceed == 'true' }}
+        run: bun apps/web/scripts/deploy-pages.ts production --commit-hash="$HEAD_SHA"
+      - name: Deploy the isolated production data publisher
+        id: deploy_worker
+        if: ${{ steps.snapshot.outputs.proceed == 'true' }}
+        run: bun run --cwd apps/data-publisher-worker deploy:production
+      - name: Verify production
+        id: verify
+        if: ${{ steps.snapshot.outputs.proceed == 'true' }}
+        env:
+          VERIFY_TRIGGER_TOKEN: ${{ secrets.PROD_VERIFY_TRIGGER_TOKEN }}
+        run: >-
+          bun scripts/release/promote.ts verify --snapshot "$RUNNER_TEMP/snapshot.json" --head "$HEAD_SHA" --base "$BASE_TAG"
+          --since "${{ steps.snapshot.outputs.since }}" --findings "$RUNNER_TEMP/findings.json"
+      - name: Roll back Pages and the Worker
+        id: rollback
+        if: ${{ failure() && steps.snapshot.outputs.proceed == 'true' && (steps.deploy_pages.outcome == 'failure' || steps.deploy_worker.outcome == 'failure' || steps.verify.outputs.verdict == 'regressed') }}
+        run: bun scripts/release/promote.ts rollback --snapshot "$RUNNER_TEMP/snapshot.json"
+      - name: Push the record tag
+        id: tag
+        if: ${{ success() && steps.snapshot.outputs.proceed == 'true' && steps.verify.outputs.verdict == 'pass' }}
+        run: bun scripts/release/promote.ts tag --head "$HEAD_SHA" --base "$BASE_TAG" --findings "$RUNNER_TEMP/findings.json"
+
+  drift:
+    name: Main ahead of Prod
+    if: ${{ github.event_name != 'workflow_run' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Fail when a code commit waited longer than the limit
+        run: bun scripts/release/lead-time.ts --check --max-days ${{ vars.PROD_DRIFT_MAX_DAYS || 3 }} --ref origin/main

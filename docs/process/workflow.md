@@ -39,8 +39,9 @@ Two loops, after Lauren Tan's published agent workflow
 Keep one intent per PR so a verdict, a revert, or a rollback stays small.
 
 Merge authority: the human aligns on core decisions only — new intent or
-product behavior, ADRs, data formats or contracts read by others, production
-deploys and release tags, credentials, permissions, cost, public surfaces (a
+product behavior, ADRs, data formats or contracts read by others, changes at
+the Prod owner boundary (Spec 031 Behavior 2: Prod configuration and flags,
+migrations, release tags pushed by hand), credentials, permissions, cost, public surfaces (a
 new public URL or site, making data public, a new external integration), and
 irreversible operations (when unsure, treat it as core). Other changes merge
 without a human once gates are green and the verifier passed the final commit;
@@ -257,12 +258,21 @@ the command or map entry and lists it in its report.
   second small PR per environment turns it on with its own operator sequence
   (#70 merged off, #71 enabled on Dev only). Otherwise a rollback needs a
   revert of the whole feature.
+- **Promote to Prod automatically.** Merging is not a release request: with
+  the repository variable `PROD_AUTO_DEPLOY` set to `true`, a green `main`
+  promotes itself (Spec 031). Code inside the owner boundary
+  reaches Prod after the Dev on-demand run and the Prod checks pass, and is
+  reported afterwards by its tag line (commit, observed `/health` values,
+  checks). A change at the boundary waits for the owner's approval on the
+  `production` environment; label a PR `needs-owner` when a rule misses it.
 - **Write the operator sequence before merging.** Every PR that changes
   runtime behavior on deploy includes a post-merge sequence: ordered steps,
   the exact `/health` values expected after each step, stop and rollback
   conditions, and timing windows to avoid (#68: a dry run before the daily
   cron; #71: two real runs before the #72 backfill). Without it the operator
-  learns the expected state from the incident.
+  learns the expected state from the incident. Verify a job with an
+  on-demand run; a step that waits for a cron states why (#203 waited 18
+  hours for one).
 
 ## Gardening
 

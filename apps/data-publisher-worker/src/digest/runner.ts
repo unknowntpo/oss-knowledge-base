@@ -54,6 +54,14 @@ export interface DigestRunnerDeps {
   readonly signals?: { readonly recorder: JobSignals; readonly sourceRunId: (release: string) => Promise<string> };
 }
 
+/** Spec 031 Behavior 3: a verify-token run is refused within this time of the last run's end (the gateway allows 60 requests an hour; a run sends about 38). */
+export const VERIFY_MIN_GAP_MS = 60 * 60_000;
+/**
+ * Spec 031 Behavior 3: verify-token runs accepted per UTC day. With the scheduled run that is 2 runs: 2 × 1,705 cold
+ * neurons = 3,410, under the 5,000 daily cap, so a verification never makes the scheduled run `limited`.
+ */
+export const VERIFY_DAILY_RUNS = 1;
+
 /** Spec 026 Behavior 9: the answer of a request the cost guard refused. */
 export const COST_GUARD_REFUSAL = { status: 503, body: { ok: false, skipped: "cost-guard" } } as const;
 
@@ -91,11 +99,23 @@ export class DigestRunner {
   }
 
   /** `POST /digest/run[?dryRun=1]`: 409 while a run is pending or active (D22). */
-  async request(dryRun: boolean): Promise<{ readonly status: number; readonly body: unknown }> {
+  async request(dryRun: boolean, verify = false): Promise<{ readonly status: number; readonly body: unknown }> {
     if (!this.deps.enabled) return { status: 403, body: { ok: false, disabled: true } };
     if (await this.deps.costGuardRefuses?.()) return COST_GUARD_REFUSAL;
     if (runPending(this.running, await this.deps.storage.getAlarm(), this.deps.now().getTime())) {
       return { status: 409, body: { ok: false, skipped: "already-running" } };
+    }
+    if (verify) {
+      // Spec 031 Behavior 3 (PP2): limited before anything is scheduled; index.ts never forwards a dry run here.
+      const now = this.deps.now().getTime();
+      const last = Date.parse((await this.deps.storage.get<DigestRunResult>("lastRun"))?.completedAt ?? "");
+      if (!Number.isNaN(last) && now - last < VERIFY_MIN_GAP_MS) {
+        return { status: 409, body: { ok: false, skipped: "verify-too-soon", retryAfter: new Date(last + VERIFY_MIN_GAP_MS).toISOString() } };
+      }
+      const key = `verify:${this.today()}`;
+      const accepted = (await this.deps.storage.get<number>(key)) ?? 0;
+      if (accepted >= VERIFY_DAILY_RUNS) return { status: 409, body: { ok: false, skipped: "verify-daily-limit" } };
+      await this.deps.storage.put(key, accepted + 1);
     }
     if (dryRun) {
       const result = await this.execute(true, 0);
