@@ -14,7 +14,7 @@ import fixtureJson from "../../../packages/reference-pipeline/test/fixtures/topi
 import { testPlanRows } from "../../../packages/reference-pipeline/test/topic-digest-run.cases";
 import {
   estimateTokens, DAILY_CAP, DAILY_NEURON_BUDGET, DIGEST_NEURON_CALIBRATION, digestLedgerNeurons, settledNeurons,
-  callEstimate, CANARY_WORDS, canaryWord, clefRequest, CLEF_EXCERPT_CHARS, placement, clefStateTokens, type ClefModel, type ClefRequest, type ClefResponse,
+  callEstimate, USD_PER_NEURON, CANARY_WORDS, canaryWord, clefRequest, CLEF_EXCERPT_CHARS, placement, clefStateTokens, type ClefModel, type ClefRequest, type ClefResponse,
 } from "@oss-knowledge-base/reference-pipeline";
 import { ModelCallError, ModelCalls, RETRY_DELAY_MS, type DigestModel } from "../src/digest/model";
 import { DIGEST_ROOT, reserveCalls, runDigest, TRANSLATE_BATCH, type DigestRunInput, type DigestRunResult } from "../src/digest/run";
@@ -1058,6 +1058,45 @@ const cases: Record<string, () => Promise<string>> = {
     const clean = (await published(new FakeModel())).result;
     return `failed run: notTranslated ${failed.notTranslated === failed.translatable ? "equals translatable" : `${failed.notTranslated} of ${failed.translatable}`} (${failed.translatable > 0 ? "> 0" : "0"}); `
       + `clean run: notTranslated ${clean.notTranslated} of ${clean.translatable === failed.translatable ? "the same translatable" : clean.translatable}`;
+  },
+  "translator|constructed: the translator's row in the price table": async () => {
+    const row = PRICES[MODELS.translator];
+    const fromUsd = (usdPerM: number) => Math.round(usdPerM / USD_PER_NEURON);
+    return `${row.inputPerM} neurons per M input tokens and ${row.outputPerM} per M output tokens (${row.inputPerM === fromUsd(0.10) && row.outputPerM === fromUsd(0.30) ? "$0.10 and $0.30 at $0.011 per 1,000 neurons" : "not $0.10 and $0.30"})`;
+  },
+  "run record|constructed: a run whose source release cannot be read": async () => {
+    // No release was published, so the pinned release cannot be read.
+    const result = await runDigest(input(new MemoryBucket(), { model: new FakeModel() }));
+    return `ok ${result.ok}; notTranslated ${result.notTranslated}, translatable ${result.translatable}`;
+  },
+  "run record|constructed: a second run over the same release and revisions (reused pair)": async () => {
+    const { bucket, result: first } = await published(new FakeModel());
+    const second = await runDigest(input(bucket, { model: new FakeModel() }));
+    return `reused ${second.reused}; notTranslated ${second.notTranslated} of ${second.translatable === first.translatable ? "the first run's translatable" : second.translatable} (${second.translatable > 0 ? "> 0" : "0"})`;
+  },
+  "run record|constructed: every translation fails, then a run whose translator answers (reused en)": async () => {
+    const { bucket, result: first } = await published(new FakeModel((kind) => (kind === "translate" ? "not json" : undefined)));
+    const second = await runDigest(input(bucket, { model: new FakeModel() }));
+    return `first run: ${first.notTranslated === first.translatable ? "every item not translated" : `${first.notTranslated} of ${first.translatable}`}; `
+      + `second run: reused ${second.reused}, notTranslated ${second.notTranslated} of ${second.translatable === first.translatable ? "the same translatable" : second.translatable} (${second.translatable > 0 ? "> 0" : "0"})`;
+  },
+  "run record|constructed: a proposal call cut off mid-string and the highlights call failing twice": async () => {
+    let cut = false;
+    const model = new FakeDecider((kind, _index, prompt) => {
+      if (kind === "highlights") return new Error("down");
+      if (kind !== "summarize" || cut || !prompt.includes("at most 1 sentences")) return undefined;
+      cut = true;
+      return '{"sentences":[{"text":"KIP-1349 moves snapshot frequency';
+    });
+    const { bucket, result } = await published(model);
+    const { zh } = await objects(bucket, result);
+    // What the translator was asked for: the ids in every translation prompt.
+    const sent = new Set(model.prompts.filter((prompt) => kindOf(prompt) === "translate")
+      .flatMap((prompt) => (JSON.parse(prompt.slice(prompt.lastIndexOf("\n<items>\n") + 9, prompt.lastIndexOf("\n</items>"))) as { id: string }[]).map((item) => item.id)));
+    const noLine = zh.proposals.filter((row) => row.line === null).length;
+    const ruleBased = zh.highlightsProvenance === null ? zh.highlights.length : 0;
+    const neither = ![...sent].some((id) => id.startsWith("highlight:")) && sent.size > 0;
+    return `${noLine} proposal row without a line and ${ruleBased} rule-based highlights; translatable ${result.translatable === sent.size ? "equals" : `${result.translatable}, not ${sent.size}:`} the items sent to the translator, which hold ${neither ? "neither" : "some"}`;
   },
   "style|constructed: card sentences \"Omnia Ibrahim proposed Apache Kafka 4.4.0 RC4.\" and \"KIP-1349 moves snapshot frequency to bytes.\"": async () => {
     let done = false;

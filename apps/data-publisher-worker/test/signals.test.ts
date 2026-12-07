@@ -173,6 +173,8 @@ const builders: Record<string, () => { readonly rules: readonly RuleEntry[]; rea
   // c3 notTranslated, c4 translatable items, c5 the run's model error code (Behavior 13).
   "digest.translation|12 of 60 not translated (20 %)": () => translation([12, 60, 0]),
   "digest.translation|13 of 60 not translated": () => translation([13, 60, 0]),
+  "digest.translation|200 of 1,000 not translated (20 %)": () => translation([200, 1_000, 0]),
+  "digest.translation|201 of 1,000 not translated (20.1 %)": () => translation([201, 1_000, 0]),
   "digest.translation|61 of 61 not translated (Dev 2026-12-06)": () => translation([61, 61, 5_028], [61, 61, 5_028]),
   "digest.translation|0 of 0 (nothing to translate)": () => translation([0, 0, 0]),
   "digest.translation|error code 5028, previous run none": () => translation([0, 60, 5_028], [0, 60, 0]),
@@ -309,6 +311,17 @@ describe("Spec 028 slice 1: flag, runId and data point", () => {
 describe("Spec 028 amendment 2026-12-07: the digest's translation counters", () => {
   const record = (modelErrors: readonly { readonly code?: number }[]) =>
     digestSignalRun({ ok: true, completedAt: "2026-12-06T22:48:34.658Z", durationMs: 83_334, candidates: 548, rejections: {}, notTranslated: 61, translatable: 61, modelErrors } as never, { runId: "digest-a", sourceRunId: "" });
+
+  test("OB33: since of a share finding is the oldest of the consecutive runs over the share, whatever their error code", () => {
+    const counters = (notTranslated: number, code: number) => [449, 0, notTranslated, 60, code, 0];
+    // Newest first: two runs over 20 % (one with a code, one without), then a run under it.
+    const previous = history(point(1, { counters: counters(30, 5_028) }), point(2, { counters: counters(30, 0) }), point(3, { counters: counters(0, 0) }), point(4, { counters: counters(30, 0) }));
+    const entry = ruleOf(trendRules(run("digest", { counters: counters(30, 0) }), previous), "digest.translation", "digest")!;
+    expect(entry).toMatchObject({ status: "firing", value: 0.5, since: iso(NOW - 2 * 24 * H), reason: "30 of 60 items not translated" });
+    // A repeated code under the share walks back over the code instead.
+    const coded = history(point(1, { counters: counters(0, 5_028) }), point(2, { counters: counters(30, 5_028) }), point(3, { counters: counters(30, 0) }));
+    expect(ruleOf(trendRules(run("digest", { counters: counters(0, 5_028) }), coded), "digest.translation", "digest")).toMatchObject({ status: "firing", value: 0, since: iso(NOW - 2 * 24 * H) });
+  });
 
   test("OB34: c3–c5 are notTranslated, the translatable items and the run's most frequent model error code (0 without one)", () => {
     const deprecated = { code: 5_028 };

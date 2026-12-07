@@ -1744,9 +1744,14 @@ synthetic; the others use values captured from Dev.
 | D99 | translate | constructed: a card sentence "… (KAFKA-PR-n, open)." is translated with 已合併 in its parentheses | that item Not translated (English kept); rejections["translate:status-drift"] 1; not cached; the other items translated |
 | D100 | translate | constructed: Kafka profile with glossary kafka-glossary@2 | revisions.translator.prompt digest-prompts@5\|kafka-glossary@2; every translation prompt lists offloading → 卸載 and 磁碟 not 磁盤 |
 | D115 | translator | constructed: a cold run with a text model | every translation call uses @cf/google/gemma-4-26b-a4b-it; revisions.translator.model is the same; it has a price row |
+| D115 | translator | constructed: the translator's row in the price table | 9091 neurons per M input tokens and 27273 per M output tokens ($0.10 and $0.30 at $0.011 per 1,000 neurons) |
 | D116 | text response | Workers AI returns {choices: [{message: {content: "[]"}}], usage} (chat-completions shape) | text []; usage kept |
 | D117 | thinking | constructed: a translator call and a summarizer call through WorkersAiModel | translator inputs carry chat_template_kwargs {enable_thinking: false}; summarizer inputs carry none |
 | D118 | run record | constructed: the translation batch returns non-JSON twice, then a clean run | failed run: notTranslated equals translatable (> 0); clean run: notTranslated 0 of the same translatable |
+| D118 | run record | constructed: a run whose source release cannot be read | ok false; notTranslated 0, translatable 0 |
+| D118 | run record | constructed: a second run over the same release and revisions (reused pair) | reused pair; notTranslated 0 of the first run's translatable (> 0) |
+| D118 | run record | constructed: every translation fails, then a run whose translator answers (reused en) | first run: every item not translated; second run: reused en, notTranslated 0 of the same translatable (> 0) |
+| D118 | run record | constructed: a proposal call cut off mid-string and the highlights call failing twice | 1 proposal row without a line and 3 rule-based highlights; translatable equals the items sent to the translator, which hold neither |
 <!-- test-plan:end -->
 
 **Slice 3: browser.** Case file
@@ -2411,8 +2416,11 @@ moved to Spec 015) and D52 (stored counts; counts are now computed only).
   D75).
 - D118: the run record carries `notTranslated` and `translatable`. When
   every translation batch fails they are equal and above 0; on a clean run
-  `notTranslated` is 0 of the same `translatable`; a failed run has 0 and
-  0 → case row.
+  `notTranslated` is 0 of the same `translatable`; a run that fails
+  (`ok: false`) has 0 and 0; a run that reuses a pair, or reuses the English
+  object and translates again, reports the numbers of its zh-Hant object;
+  `translatable` equals the items sent to the translator, so a proposal row
+  without a line and rule-based highlights are not counted → case rows.
 - D119: [deploy] after the deploy and one digest run, on that environment
   `GET /api/digest?projectId=apache-kafka&locale=zh-Hant` contains Han
   characters, its `coverage.notTranslated` is ≤ 20 % of the run's

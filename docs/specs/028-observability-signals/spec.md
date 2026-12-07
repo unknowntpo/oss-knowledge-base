@@ -559,6 +559,8 @@ record, not from hand-written counters.
 | OB27 | job.r2ClassA (cost-guard, r2Counted 0) | any | no entry |
 | OB33 | digest.translation | 12 of 60 not translated (20 %) | ok |
 | OB33 | digest.translation | 13 of 60 not translated | firing |
+| OB33 | digest.translation | 200 of 1,000 not translated (20 %) | ok |
+| OB33 | digest.translation | 201 of 1,000 not translated (20.1 %) | firing |
 | OB33 | digest.translation | 61 of 61 not translated (Dev 2026-12-06) | firing |
 | OB33 | digest.translation | 0 of 0 (nothing to translate) | ok |
 | OB33 | digest.translation | error code 5028, previous run none | warn |
@@ -601,7 +603,7 @@ tag.
 - OB14: given `writeDataPoint` throwing, or the `SIGNALS` or `ANALYTICS_SQL` binding missing, the publication completes and reports ok, the state rules are evaluated, the analytics rules are `unknown` with a reason, and the error is logged with its `runId` → pipeline test.
 - OB15: given the SQL query throwing with `retryable: true` it is retried once after a bounded backoff, with `retryable: false` not at all, and on failure the analytics rules are `unknown` and `lastError` is set; given a history row with `weight` 10, or without `weight`, the rules reading it are `unknown` (`sampled`); given two points with the same `index1` (a retried run) they count once → trend test.
 - OB16: given a token value in an error text, no data point, query parameter, `/health` body or log object contains it → sanitizer test.
-- OB33: `digest.translation` gives the statuses of the test-plan rows (share boundary 20 %, the Dev 2026-12-06 run, nothing to translate, a code with no, another, the same and a non-consecutive previous code) → case rows.
+- OB33: `digest.translation` gives the statuses of the test-plan rows (share boundary 20 % from both sides: 12 and 13 of 60, 200 and 201 of 1,000; `since` of a share finding is the oldest consecutive run over the share, in a named test; the Dev 2026-12-06 run, nothing to translate, a code with no, another, the same and a non-consecutive previous code) → case rows.
 - OB34: `digestSignalRun` puts `notTranslated`, `translatable` and the run's most frequent model error code in c3–c5; errors without a code give 0, a tie gives the smaller code, and a record without the fields gives 0, 0, 0 → point test.
 - OB35: through `DigestRunner` with signals on, over two daily runs of the captured week: a translator that answers 5028 on every call gives `firing` on the first run (every item not translated) and names the code as repeated on the second, while both runs report `ok`; a translator that answers gives `ok` twice (control); a 5028 on every summary call with translations intact gives `warn`, then `firing` → run test.
 
