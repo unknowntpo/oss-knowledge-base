@@ -4,6 +4,7 @@ Status: Draft
 Date: YYYY-MM-DD
 Traceability: enforced
 Builds on: (specs / ADRs)
+Vision: (section of docs/product/vision.md, or VF IDs, that this spec serves)
 
 ## Intent
 
@@ -22,7 +23,11 @@ A worked example on real data: actual values from the running system
 
 Pressures the design must answer (see Forces in docs/process/workflow.md).
 Kind = hard limit, quality, taste, or assumption (mark hypotheses). Source =
-owner quote with date, measurement, incident, or platform limit.
+owner quote with date, measurement, incident, or platform limit. A Force only
+the owner can settle has the Source `needs owner: <one question>`; the spec
+cannot be accepted while one remains. Standing Forces (`VF`) in
+docs/product/vision.md apply to every spec; list one here only when the
+design trades against it.
 
 | ID | Force | Kind | Source | Conflicts with |
 | --- | --- | --- | --- | --- |
@@ -59,4 +64,6 @@ Tag items proven only after deployment `[deploy]`, by a measurement command
 
 ## Non-goals
 
-Include each deferred Force, with its ID.
+Include each deferred Force, with its ID. Name the new problems this design
+leaves (its Resulting Context; see "Talking about the boundary" in
+docs/process/workflow.md), or write "none found" and what was checked.

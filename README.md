@@ -36,7 +36,7 @@ the status board.
 
 ## How work is done
 
-Specification-driven: intent → numbered acceptance items → tests that name
+Specification-driven: the owner's vision → agent-written specs → numbered acceptance items → tests that name
 those items → an independent verifier → Dev, then Prod. See
 [`docs/process/workflow.md`](docs/process/workflow.md), the
 [constitution](docs/constitution.md), [architecture](docs/architecture/context.md)

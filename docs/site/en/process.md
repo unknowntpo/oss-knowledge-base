@@ -6,7 +6,7 @@ The project is built by one person directing AI agents. Trust does not come from
 
 Every feature starts as a spec in [docs/specs](docs/specs): intent, a worked example on real data, a simplification review, and numbered acceptance items. There are {{value:specs}} specs; {{value:enforcedSpecs}} are marked `Traceability: enforced`. The workflow is written down in [docs/process/workflow.md](docs/process/workflow.md).
 
-1. **Intent** (human): an observable outcome.
+1. **Intent** (an agent, from the owner's [vision](docs/product/vision.md)): an observable outcome. A second agent accepts the spec, or escalates it to the owner when it leaves the vision or touches a core matter.
 2. **Assertions:** numbered items such as `D34` or `DOC4`, each with precondition, action, observable result and evidence. A spec must cover the happy path, failure and retry (at least as many items), budget (with a measured value and a committed command) and observability.
 3. **Decision:** an ADR when a choice crosses features ([docs/architecture/decisions](docs/architecture/decisions)).
 4. **Slice:** the smallest end-to-end change, tests first.
@@ -23,7 +23,7 @@ Acceptance IDs are the join key from spec to test to pull request to runtime che
 
 - A test proves an assertion only after it was observed failing without the change.
 - An AI "done" or "LGTM" is not evidence. A merge needs the implementer's line-by-line self-review, green gates, and the **independent verifier**: a different agent given only the spec and the commit, which reruns every acceptance item and records pass, fail or unverifiable with evidence. Any new commit invalidates its verdict.
-- The human decides core matters only: intent, contracts, cost, credentials, production releases and public surfaces (such as this site).
+- The human writes the vision and decides core matters only: contracts, cost, credentials, changes to production behavior, public surfaces (such as this site) and changes to the workflow itself.
 - Each lesson moves to the strongest layer that can hold it: types, then CI gates, then tests, then written rules. Known workarounds are tracked in [docs/gardening.md](docs/gardening.md) so agents do not copy them.
 
 ## CI/CD and releases {#cicd}

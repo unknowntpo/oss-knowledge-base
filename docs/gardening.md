@@ -1355,3 +1355,41 @@ the two `viewer/` items below.
   provider path, and update the price row and the tests.
 - **Layer:** test.
 - **Source:** Spec 014 amendment, 2026-12-07.
+
+### G108. The vision-first workflow rules have no gate
+- **Where:** `docs/process/workflow.md` (Vision, Exploration, Spec
+  acceptance, Discovery loop, Process self-improvement);
+  `scripts/check-spec-traceability.ts`.
+- **Why:** the rules of 2026-12-07 are checked only by an agent reading
+  them. An agent can merge a spec with no `Vision:` line, with a Force still
+  marked `needs owner`, or with no acceptance record, and no machine stops it.
+- **Fix:** (1) a spec gate that fails when a new spec has no `Vision:` line
+  or keeps a `needs owner:` marker while its Status is not Draft; (2) a PR
+  check that requires an acceptance record with rows SA1–SA6 on the head
+  commit of a spec PR, and a `Lesson:` line in a fix PR; (3) a path rule
+  that blocks a self-merge of `docs/process/workflow.md`,
+  `docs/product/vision.md` and `docs/constitution.md`; (4) a scheduled check
+  that fails when the newest file in `docs/process/scans/` is older than 8
+  days; (5) a command that prints the two pilot 002 metrics; (6) a check
+  that every `VF` row in `docs/product/vision.md` has an ID, a source and a
+  check; (7) a PR check that an expansion proposal (a PR that changes the
+  direction or a `VF`) has parts BE1–BE5, and that at most 2 are open.
+- **Layer:** static check.
+- **Source:** workflow revision, 2026-12-07 (`docs/process/pilot-002.md`).
+
+### G109. Three standing Forces have no executable check
+- **Where:** `docs/product/vision.md` (Standing Forces: VF2, VF3, VF4).
+- **Why:** the weekly scan must report each `VF` as `holds` or `broken`
+  (workflow, Discovery loop). VF2 (nothing public without approval) has no
+  list of approved public routes and data to compare the deployed site with.
+  VF3 (privacy) is not written yet. VF4 (read paths precompute) cannot be
+  measured: Pages Functions record no R2 reads or parsed bytes per request.
+  Until then the scan reports these three as `no check`.
+- **Fix:** VF2: a committed list of approved public routes and a
+  `verify:*` command that fails on an unlisted route answering 200 on Prod.
+  VF3: after the owner writes it, a check per rule (Spec 036). VF4: the
+  read-side measurement of pilot 002, then a budget of reads and parsed
+  bytes per endpoint.
+- **Layer:** test and measurement.
+- **Source:** workflow revision, 2026-12-07 (owner: the scan reviews whether
+  the codebase keeps the boundary).
