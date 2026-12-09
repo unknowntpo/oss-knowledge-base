@@ -256,6 +256,32 @@ The 22:37 UTC tick will open the breaker on R2 storage. Under `monitor` this
 refuses nothing, so do not reset it. `enforce` waits for the dollar budget
 (CG22).
 
+## v0.3.10: dollar budget for the cost guard, digest translator
+
+| Tag | Commit | Tagged (UTC) | Run | What Prod gains |
+| --- | --- | --- | --- | --- |
+| `v0.3.10` | `f5b56fd` | 2026-12-09 03:34 | [48221895660](https://github.com/unknowntpo/oss-knowledge-base/actions/runs/48221895660) | The cost guard judges the month's overage against a $5 budget (Spec 026, #192). The digest uses the new translator model (Spec 014 D115–D119, #203, #204, #205). No Prod config change |
+
+The tag also carries #191, #193, #194, #195 and #199. #194 changes only the Dev
+SRE agent; `SRE_AGENT=off` on Prod. The release run ended with
+`Deploy production: success`; the data Worker version is
+`970aff55-9ca3-4c46-81ae-28f28f90b92a`.
+
+Evidence on Prod, 2026-12-09 about 03:45 UTC (anonymous `GET /health`):
+
+- `costGuard.budget` is `null` and `metrics` is empty, as CG40 expects before
+  the first check under the new code. The breaker opened on `r2StorageBytes`
+  (2026-11-05) stays open, `status: tripped`. A deploy never closes it.
+- `costGuard.r2ClassASpike` is `ok` (735 in 24 h, threshold 50,000).
+- `/health` has no `signals` key: `OBSERVABILITY_SIGNALS` is unset on Prod, so
+  the `digest.translation` signal (Spec 028 OB33–OB36) shows on Dev only.
+- The zh-Hant digest on Prod is still the one from the old translator. The
+  next Prod digest runs at 2026-12-09 23:17 UTC.
+
+After the 22:37 UTC check, follow the runbook section "After the budget slice
+reaches an environment": if `budget` and `r2ClassASpike` are `ok`, the owner
+resets the breaker or authorizes the reset.
+
 ## Release command
 
 After the selected commit is merged and green on `main` (for the first Prod
